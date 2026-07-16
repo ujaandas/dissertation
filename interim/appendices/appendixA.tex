@@ -1,5 +1,136 @@
-\section{Additional Proofs}
+\section{Parser Grammar}
 
-\subsection{Proof of Theorem 1}
+\subsection{Expressions}
 
-Detailed proof goes here.
+\begin{verbatim}
+
+expression
+    = implication;
+
+implication
+    = disjunction, [ "->", implication ];
+
+disjunction
+    = conjunction, { "||", conjunction };
+
+conjunction
+    = equality, { "&&", equality };
+
+equality
+    = comparison, { ( "=="
+    | "!=" ), comparison };
+
+comparison
+    = membership, { ( ">"
+    | ">="
+    | "<"
+    | "<=" ), membership };
+
+membership
+    = term, [ ( "in"
+    | "not", "in" ), term ];
+
+term
+    = factor, { ( "+"
+    | "-" ), factor };
+
+factor
+    = unary, { ( "*"
+    | "/"
+    | "%" ), unary };
+
+unary
+    = ( "!"
+    | "-" ), unary
+    | postfix;
+
+postfix
+    = primary, { postfix_op };
+
+postfix_op
+    = ".", IDENTIFIER
+    | "[", expression, "]";
+
+primary
+    = literal
+    | IDENTIFIER
+    | "this"
+    | list
+    | "(", expression, ")";
+
+literal
+    = NUMBER
+    | STRING
+    | "true"
+    | "false"
+    | "null";
+
+list
+    = "[", [ expression, { ",", expression } ], "]";
+
+\end{verbatim}
+
+\subsection{Statements}
+
+\begin{verbatim}
+
+module
+    = { spec };
+
+spec
+    = "spec", IDENTIFIER, 
+    "{", { spec_member }, "}";
+
+spec_member
+    = field
+    | invariant;
+
+field
+    = "field", IDENTIFIER, ":", type, 
+    "{", { constraint }, "}";
+
+invariant
+    = "invariant", IDENTIFIER, 
+    "{", { constraint }, "}";
+
+constraint
+    = expression, ";";
+
+\end{verbatim}
+
+\subsection{Types}
+
+\begin{verbatim}
+
+(* Define possible types for checks *)
+(* type
+    = union_type;
+
+union_type
+    = intersection_type, { "|", intersection_type };
+
+intersection_type
+    = primary_type, { "&", primary_type }; *)
+type
+    = primary_type;
+
+primary_type
+    = simple_type
+    | array_type
+    | map_type
+    | "(", type, ")";
+
+simple_type
+    = "Number"
+    | "Integer"
+    | "String"
+    | "Boolean"
+    | IDENTIFIER;
+
+array_type
+    = "Array", "<", type, ">";
+
+map_type
+    = "Map", "<", type, ",", type, ">";
+
+\end{verbatim}
