@@ -1,29 +1,32 @@
-\section{Ethics, Project Management, \& AI Usage}
-This proposal outlines a neuro-symbolic decoding framework that integrates a
-compiled Syntax Oracle as an abstract machine into the generation loop of a language 
-model, supported by Oracle-guided fine-tuning. The objective is to enforce 
-structural and semantic correctness without collapsing generation
-flexibility or incurring prohibitive inference-time overhead. By combining
-token-syntax-level masking, element-level semantic validation, and targeted LoRA
-adaptation, the system aims to shift part of the verification burden from the
-symbolic engine into the model's predictive distribution.
+\section{Ethics, Professional Responsibility, and AI Usage}
+The deployment of autonomous AI agents in mission-critical environments carries 
+inherent risks. Hallucinated Infrastructure as Code (IaC) or malformed API 
+payloads can lead to catastrophic system downtime, data exposure, or financial 
+loss. This project directly addresses these professional responsibilities by 
+engineering deterministic guardrails that physically prevent LLMs from executing 
+semantically invalid operational states. 
 
-Naturally, several difficulties are expected. The interaction between the Oracle and the
-model's internal priors may produce unstable decoding behaviour, especially in
-schemas with deep dependency chains. Also, rollback mechanisms, while necessary, risk
-introducing latency spikes if the model repeatedly proposes invalid spans. The
-quality and coverage of Oracle-generated training data will directly affect how
-well the model internalizes constraints, and poorly balanced datasets may lead
-to brittle or overfitted adapters. Finally, co-ordinating a C++ verification
-engine with Python-based inference introduces practical engineering challenges
-around synchronization and memory access that may limit throughput.
+Furthermore, all neural benchmarking will utilize open-weights models (e.g., 
+LLaMA-class architectures) to ensure complete reproducibility and transparency. 
 
-Even with these limitations, the approach provides a concrete path toward
-quantifying and reducing the symbolic workload during structured generation.
-Rather than treating verification as an external filter, the framework treats it
-as an active component of the decoding process and a source of training signal.
+In accordance with university guidelines on academic integrity, the author 
+transparently discloses the use of external literature and Generative AI tools 
+during the development of this project.
 
-If successful, this work will demonstrate that formally constrained generation
-can be achieved through a tighter coupling between neural prediction and
-symbolic structure, offering a more reliable alternative to prompt-based
-heuristics and post-hoc validation.
+The foundational design of the compiler front-end and Abstract Syntax Tree (AST) 
+parsing pipeline was heavily inspired by the methodologies detailed in 
+\textit{Crafting Interpreters}~\cite{nystrom2021crafting}. While the overarching 
+Directed Acyclic Graph (DAG) architecture, semantic resolution, and mathematical 
+proofs are entirely original, the core compiler codebase was predominantly 
+handwritten by the author to ensure precise memory and state control.
+
+Generative AI (Large Language Models) was utilized strictly as an auxiliary 
+engineering and drafting assistant. During software development, AI was employed 
+to aid in initial architectural discovery, audit critical C++ execution hotzones 
+for performance optimizations, and assist in reviewing unit tests and Pull 
+Requests (PRs). All AI-assisted code reviews and PR interactions are 
+transparently documented within the project's version-controlled GitHub 
+repository. 
+
+For the drafting of this manuscript, AI was used solely for copyediting, 
+structural refinement, and formatting LaTeX syntax.
