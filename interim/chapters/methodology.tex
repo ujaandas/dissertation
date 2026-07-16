@@ -230,9 +230,67 @@ architecture maintains high inference throughput (Tokens-Per-Second). The heavy
 computational lifting---relational mathematics, variable resolution, and DAG state 
 management---is entirely encapsulated within the highly optimized C++ backend.
 
-\subsection{Neural Delegation and Logit Processing}
+\subsection{Neural Delegation and Token Sanitization}
+While the C++ backend provides mathematically rigorous evaluation, integrating it with an 
+autoregressive language model introduces severe complexities at the token boundary. Modern 
+LLMs do not generate clean strings; they generate Byte-Pair Encoding (BPE) sub-word tokens. 
 
-\subsection{In Practice}
+\subsubsection{The Token Boundary and "Exit Door" Problem}
+During inference, the model must eventually terminate value generation and exit the JSON field. 
+To do so, it frequently generates a single, combined token containing both the final string 
+characters and the structural JSON exit characters (e.g., the token \texttt{",} containing the 
+closing quote and the comma).
 
+This creates a critical conflict between the syntactic JSON structure and the semantic C++ evaluation. 
+If the LLM attempts to output the token \texttt{USD",}, and the Python integration blindly passes 
+this raw string to the C++ runtime, the evaluation will fail. The C++ environment expects the clean 
+type \texttt{"USD"}; it rejects \texttt{"USD",} as an invalid string, returning an \texttt{Invalid} 
+status. Consequently, the logits processor masks the token to $-\infty$. 
 
+Because the LLM is mathematically prevented from outputting the comma, it becomes trapped in an 
+infinite generation loop, desperately trying to exit the field but having all valid "exit doors" 
+masked by the strict C++ engine.
 
+\subsubsection{The Speculative Sanitization Buffer}
+To resolve this tokenizer volatility, we engineered a Speculative Sanitization Buffer within the 
+Python \texttt{LogitsProcessor}. Before a token's logit is permanently masked, the system executes 
+the following pipeline:
+
+\begin{enumerate}
+    \item \textbf{Speculative Decode:} The processor speculatively decodes the candidate token 
+    $t_i$ and appends it to the currently committed string buffer.
+    \item \textbf{Structural Sanitization:} The Python loop strips all JSON structural punctuation 
+    (outer quotes, trailing commas, and brackets) from the speculative string.\footnote{This is currently implemented quite "naively" (e.g. how do we handle strings?), and is being actively reworked.}
+    \item \textbf{Isolated Evaluation:} The \textit{cleaned} string is passed across the \texttt{pybind11}
+    bridge to the C++ runtime.
+    \item \textbf{Mask Application:} If the C++ runtime validates the cleaned string, the processor
+    permits the \textit{original, uncleaned} token $t_i$ to remain in the probability distribution.
+\end{enumerate}
+
+This pipeline effectively decouples JSON syntax from CSI semantics, allowing the LLM to successfully 
+close structural boundaries without triggering false-positive semantic violations in the C++ backend.
+
+\subsection{The Driver Loop and Deterministic Bypass}
+The compilation pipeline, DAG resolution, C++ Environment Map, and token sanitization buffer all 
+culminate in the primary execution script: the Python driver Loop. 
+
+The driver loop physically dictates the generation sequence by executing the linearized DAG. For 
+each schema field, the loop injects the structural JSON key (e.g., \texttt{"quantity": }) directly 
+into the context window. It then delegates the process to the neural network to generate the scalar 
+value, applying the $\tilde{z}_t = z_t + M_{\text{cfg},t}$ logit mask via the C++ integration.
+
+A significant performance mechanism in the driver loop is the \textbf{Deterministic Bypass}.
+Prior to delegating a field to the LLM, the driver loop queries the C++ runtime to determine if the 
+current field is mathematically constrained to a single absolute value.
+
+Consider the downstream constraint \texttt{total\_price == unit\_price * quantity}. Because the DAG 
+guarantees that both upstream operands are already resolved and stored in the C++ Environment Map, 
+the constraint is no longer a variable equation; it is a predetermined constant.
+
+When the driver loop encounters this node, the C++ runtime natively computes the constant. The Python 
+loop then physically appends this calculated string directly into the LLM's context window and immediately 
+moves to the next DAG node.
+
+By executing this bypass, the system completely skips the autoregressive generation loop for mathematically 
+dependent fields. This yields $\mathcal{O}(0)$ neural latency for derived values, entirely eradicating 
+hallucinations and mathematically guaranteeing absolute referential integrity across the generated payload.
