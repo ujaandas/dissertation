@@ -3,31 +3,30 @@
 % LLMs are transitioning from chatbots to autonomous agents, but their probabilistic nature
 % makes them v dangerous for rigid, safety-critical work
 \subsection{Motivation}
-In recent years, the deployment of Large Language Models (LLMs) has 
-transitioned from conversational interfaces to mission-critical integrations 
-within autonomous AI and agentic workflows~\cite{autogpt2023}. Frameworks such as 
-AutoGPT~\cite{autogpt2023} and OpenClaw~\cite{openclaw2025} increasingly rely on 
-these models to synthesize complex API calls and cloud infrastructure payloads. 
-However, while the transformer architecture~\cite{vaswani2017attention} demonstrates 
-remarkable fluency, its application in rigid, safety-critical structural synthesis 
-remains dubious. For autonomous agents to function reliably, generated outputs 
-must not only be syntactically valid, but strictly compliant with the deterministic 
+The deployment of Large Language Models (LLMs) is transitioning from 
+conversational interfaces to mission-critical integrations within autonomous AI 
+and agentic workflows~\cite{autogpt2023}. Frameworks such as AutoGPT~\cite{autogpt2023} 
+and OpenClaw~\cite{openclaw2025} increasingly rely on these models to synthesize 
+complex API calls and cloud infrastructure payloads. However, while the 
+transformer architecture~\cite{vaswani2017attention} demonstrates remarkable 
+fluency, its application in rigid, safety-critical structural synthesis remains 
+dubious. For autonomous agents to function reliably, generated outputs must not 
+only be syntactically valid, but strictly compliant with the deterministic 
 operational state of the target system~\cite{poesia2022synchromesh}.
-
 
 % Syntax vs semantics, currnet tools solve syntax, not semantics
 \subsection{Gaps in the Field}
-We identified a critical gap in the field: current methodologies for steering LLM output rely almost exclusively on 
-Context-Free Grammars (CFGs) and Finite State Machines (FSMs)~\cite{willard2023efficient}. 
-While modern tools like Outlines or Guidance can guarantee surface-level syntax (e.g. 
-ensuring a bracket follows a key in JSON), they are fundamentally incapable of enforcing 
-Context-Sensitive Invariants (CSIs). A CFG cannot verify cross-field dependencies, such as 
+A critical gap exists in current methodologies for steering LLM output, which 
+rely almost exclusively on Context-Free Grammars (CFGs) and Finite State 
+Machines (FSMs)~\cite{willard2023efficient}. While modern tools like Outlines or 
+Guidance guarantee surface-level syntax (e.g. ensuring a bracket follows a key 
+in JSON), they are fundamentally incapable of enforcing Context-Sensitive 
+Invariants (CSIs). A CFG cannot verify cross-field dependencies, such as 
 ensuring an assigned IP address fits a dynamically declared subnet, or that a 
 \texttt{total\_price} mathematically equals \texttt{unit\_price} multiplied by 
-\texttt{quantity}. Consequently, enterprise systems are frequently forced into 
-high-latency "post-hoc rejection sampling"---allowing the model to generate a 
-full invalid payload before catching the error and prompting a retry. 
-
+\texttt{quantity}. Consequently, enterprise systems are forced into high-latency 
+"post-hoc rejection sampling"---allowing the model to generate a full invalid 
+payload before catching the error and prompting a retry. 
 
 % Deterministic compiler architecture, take steering wheel away from LLM
 \subsection{Proposed Solution}
@@ -36,23 +35,23 @@ directly during the autoregressive generation loop, eliminating the latency
 penalty of post-hoc validation, while also providing richer validation semantics
 and methods within the schema itself.
 
-
 \subsection{Project Evolution \& Pivot}
 The original research proposal outlined a dual-objective framework that coupled 
-inference-time verification with training-time Low-Rank Adaptation (LoRA) fine-tuning. 
-The initial hypothesis was that the base LLM would require parameter-efficient alignment to 
-internalize complex structural constraints and reduce the intervention rate of the verification engine.
+inference-time verification with training-time Low-Rank Adaptation (LoRA) 
+fine-tuning, hypothesizing that the base LLM would require parameter-efficient 
+alignment to internalize complex structural constraints.
 
-However, hands-on engineering yielded a critical, unforeseen insight: strict 
-deterministic orchestration effectively neutralizes structural hallucination almost entirely, 
-negating the need for statistical weight updates. Because this approach physically 
-injects the structural topology of the schema, and the C++ runtime forces strict compliance via state 
-evaluation, a lot of the inherent probabilistic unreliability of the neural policy is bypassed. 
+However, preliminary engineering revealed that strict deterministic orchestration 
+effectively neutralizes structural hallucinations. By physically injecting the 
+structural topology of the schema and enforcing compliance via the C++ runtime, 
+the neural policy's probabilistic unreliability is bypassed, rendering statistical 
+weight updates redundant. 
 
-As a result, the core research objectives have formally evolved. The focus has 
+Consequently, the core research objectives have formally evolved. The focus has 
 deliberately shifted away from neural fine-tuning and towards rigorous compiler
-and systems engineering, enhancing the capabilities of the DSL, finalizing the back-end and
-bytecode VM to generate instructions, and various front-end performance tweaks.
+and systems engineering, enhancing the capabilities of the DSL, finalizing the 
+back-end and bytecode VM to generate instructions, and various front-end 
+performance tweaks.
 
-If time allows, the previous ideas regarding auto-generating test examples to train a LoRa module
-will of course be applied, but they are now considered extraneous to the core solution.
+If time allows, auto-generating test examples for LoRA training remains a 
+secondary stretch goal, but is now considered extraneous to the core solution.
