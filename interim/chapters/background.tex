@@ -68,6 +68,6 @@ introducing a deterministic orchestrator, our proposed architecture physically
 decouples the enforcement of structural topology from neural generation entirely. 
 Rather than punishing the model post-hoc for invalid trajectories, the system 
 dynamically masks invalid semantics before token sampling, and completely bypasses 
-the LLM for computationally predetermined fields (achieving $\mathcal{O}(0)$ latency). 
+the LLM for computationally predetermined fields (achieving $\mathcal{O}(1)$ latency). 
 This yields the formal rigor of an abstract machine without the ruinous overhead 
 of rollbacks or token-by-token synchronization.

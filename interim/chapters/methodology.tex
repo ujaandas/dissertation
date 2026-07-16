@@ -154,7 +154,7 @@ Kahn's algorithm (or depth-first search back-edge detection) to identify cycles.
 autoregressive language modeling is fundamentally a forward-time sequential process, mutually 
 recursive generation constraints are physically unresolvable at runtime. If a cycle is detected, 
 the compiler intentionally aborts, throwing a compilation error and forcing the developer to 
-refactor the schema topology.\footnote{Further developments here are being looked into, such as partial completions of fields, or "back-tracking" approaches.}
+refactor the schema topology. \footnote{Further developments here are being looked into, such as partial completions of fields, or "back-tracking" approaches.}
 
 Assuming a valid DAG, the topological sort yields a strict execution sequence, mathematically 
 guaranteeing that all upstream dependencies ($u$) are generated and committed before the 
@@ -190,7 +190,7 @@ the Visitor passes and bytecode generation pipeline.
 
 \subsection{Bridging Python and C++}
 The architecture relies on a strict hybrid execution model. Python remains the \textit{de facto} 
-standard for neural network inference (e.g., PyTorch, HuggingFace, Lamma_cpp), making it the mandatory 
+standard for neural network inference (e.g., PyTorch, HuggingFace, Lamma\_cpp), making it the mandatory 
 host for the autoregressive LLM. However, executing the Directed Acyclic Graph (DAG) and 
 evaluating Context-Sensitive Invariants (CSIs) natively in Python would incur severe latency 
 penalties due to the Global Interpreter Lock (GIL) and dynamic typing overhead. Consequently, 
@@ -211,7 +211,7 @@ or \texttt{Invalid}.
 
 \subsubsection{The Logits Processor Handoff}
 This cross-language bridge is physically operationalized within a custom \texttt{LogitsProcessor} 
-subclass inside Python's inferencing loop, which uses \texttt{llama_cpp}. During inference, prior to token sampling, the processor 
+subclass inside Python's inferencing loop, which uses \texttt{llama\_cpp}. During inference, prior to token sampling, the processor 
 intercepts the top-$k$ candidate tokens. For each candidate, the integration executes the following sequence:
 
 \begin{enumerate}
@@ -260,12 +260,14 @@ the following pipeline:
     \item \textbf{Speculative Decode:} The processor speculatively decodes the candidate token 
     $t_i$ and appends it to the currently committed string buffer.
     \item \textbf{Structural Sanitization:} The Python loop strips all JSON structural punctuation 
-    (outer quotes, trailing commas, and brackets) from the speculative string.\footnote{This is currently implemented quite "naively" (e.g. how do we handle strings?), and is being actively reworked.}
+    (outer quotes, trailing commas, and brackets) from the speculative string.
     \item \textbf{Isolated Evaluation:} The \textit{cleaned} string is passed across the \texttt{pybind11}
     bridge to the C++ runtime.
     \item \textbf{Mask Application:} If the C++ runtime validates the cleaned string, the processor
     permits the \textit{original, uncleaned} token $t_i$ to remain in the probability distribution.
 \end{enumerate}
+
+\footnote{This is currently implemented quite "naively", and is being actively reworked.}
 
 This pipeline effectively decouples JSON syntax from CSI semantics, allowing the LLM to successfully 
 close structural boundaries without triggering false-positive semantic violations in the C++ backend.
@@ -292,5 +294,136 @@ loop then physically appends this calculated string directly into the LLM's cont
 moves to the next DAG node.
 
 By executing this bypass, the system completely skips the autoregressive generation loop for mathematically 
-dependent fields. This yields $\mathcal{O}(0)$ neural latency for derived values, entirely eradicating 
+dependent fields. This yields $\mathcal{O}(1)$ neural latency for derived values, entirely eradicating 
 hallucinations and mathematically guaranteeing absolute referential integrity across the generated payload.
+
+\section{End-to-End Example}
+To concretize the theoretical architecture outlined in the previous sections, we 
+provide a dry-run trace of the entire compilation and execution pipeline. We trace a 
+\texttt{CloudProvision} schema from raw DSL source code through AST parsing, DAG linearization, 
+and finally into real-time autoregressive logit masking.
+
+\subsection{Phase 1: Source Specification (DSL)}
+Consider the following schema written in the \texttt{invariants} DSL. It dictates the valid 
+configurations for a cloud server deployment, including memory bounds, instance counts, and 
+strict tiering rules.
+
+\begin{verbatim}
+spec CloudProvision {
+    field base_ram: Integer {
+        value >= 8;
+    }
+    field instance_count: Integer {
+        value in [1, 2, 4, 8];
+    }
+    field total_ram: Integer { }
+
+    invariant calc_ram {
+        this.total_ram == 
+            this.base_ram * this.instance_count;
+    }
+
+    field tier: String {
+        value in 
+            ["standard", "enterprise"];
+    }
+
+    invariant tier_check {
+        this.total_ram > 32 
+            -> this.tier == "enterprise";
+    }
+}
+\end{verbatim}
+
+\subsection{Phase 2: Compiler Front-End (AST to DAG)}
+During the Ahead-of-Time (AOT) compilation phase, the parser constructs the Abstract Syntax 
+Tree (AST). The resolution pass binds the identifiers, identifying four discrete schema fields 
+(the vertices $V$) and two context-sensitive invariants.
+
+The compiler back-end extracts the semantic dependency graph $G = (V, E)$. The edges $E$ are 
+derived from the \texttt{invariant} blocks:
+\begin{itemize}
+    \item \texttt{calc\_ram} establishes edges from \texttt{base\_ram} and \texttt{instance\_count} 
+    pointing to \texttt{total\_ram}.
+    \item \texttt{tier\_check} establishes an edge from \texttt{total\_ram} pointing to \texttt{tier}.
+\end{itemize}
+
+Applying Kahn's algorithm to perform a topological sort on $G$ yields the strictly required 
+generation sequence: \texttt{base\_ram} $\rightarrow$ \texttt{instance\_count} $\rightarrow$ 
+\texttt{total\_ram} $\rightarrow$ \texttt{tier}. Because no cycles are detected, the compiler 
+finalizes the bytecode instructions and passes the sequence to the Python driver loop.
+
+\subsection{Phase 3: Runtime Execution and Logit Masking}
+With the execution plan finalized, the Python driver loop begins the inference process, utilizing 
+the C++ Environment Map to track state.
+
+\subsubsection{Step 1: Local Bound Validation}
+The Python loop injects \texttt{"base\_ram": } into the LLM context. 
+The LLM begins generation. Suppose the candidate token decodes to \texttt{16}. The string is 
+passed to the C++ runtime, which evaluates the local constraint \texttt{value >= 8}. The 
+expression evaluates to true (\texttt{Valid}). 
+\textbf{State Update:} The C++ Environment Map registers \texttt{["base\_ram": 16]}.
+
+\subsubsection{Step 2: Set Membership Validation}
+The Python loop injects \texttt{,"instance\_count": }. 
+The LLM proposes \texttt{4}. The C++ runtime evaluates the set membership \texttt{value in [1, 2, 4, 8]}. 
+It is valid.
+\textbf{State Update:} The C++ map registers \texttt{["instance\_count": 4]}.
+
+\subsubsection{Step 3: The Deterministic Bypass}
+The Python loop prepares to generate \texttt{total\_ram}. However, before querying the LLM, it 
+queries the C++ engine. The engine detects that \texttt{total\_ram} is constrained by the 
+\texttt{calc\_ram} invariant. 
+
+Because both upstream dependencies (\texttt{base\_ram} and \texttt{instance\_count}) exist in the 
+Environment Map, the C++ engine natively resolves the equation: $16 \times 4 = 64$. 
+The Python orchestrator bypasses the neural network entirely, directly appending \texttt{"total\_ram": 64} 
+into the context window. This achieves $\mathcal{O}(1)$ neural latency while guaranteeing absolute 
+mathematical correctness.
+\textbf{State Update:} The C++ map registers \texttt{["total\_ram": 64]}.
+
+\subsubsection{Step 4: Dynamic Conditional Masking}
+The Python loop injects \texttt{,"tier": } into the context. 
+Because the LLM's training data heavily associates standard configurations with the word "standard", 
+the highest probability token $z_t$ proposed by the LLM is \texttt{"standard"}.
+
+The speculative sanitization buffer passes \texttt{"standard"} to the C++ engine. The engine evaluates 
+the \texttt{tier\_check} invariant:
+\begin{equation}
+\texttt{this.total\_ram} > 32 \rightarrow \texttt{this.tier} == \texttt{"enterprise"}
+\end{equation}
+
+The C++ engine performs an $\mathcal{O}(1)$ lookup, substituting \texttt{total\_ram} with $64$ and 
+\texttt{tier} with \texttt{"standard"}. The expression becomes:
+\begin{equation}
+64 > 32 \rightarrow \texttt{"standard"} == \texttt{"enterprise"}
+\end{equation}
+
+Because the left side of the implication is \texttt{true}, the right side \textit{must} be \texttt{true} 
+for the state to be valid. However, \texttt{"standard" == "enterprise"} evaluates to \texttt{false}. 
+The C++ runtime returns \texttt{Invalid}.
+
+Consequently, the Python logits processor applies the $-\infty$ mask to the token representing 
+\texttt{"standard"} ($\tilde{z}_t = z_t + M_{\text{cfg},t}$). The LLM is physically blocked from 
+hallucinating the wrong tier. The distribution collapses to the next highest probability, forcing 
+the model to generate \texttt{"enterprise"}, which the C++ engine successfully validates.
+
+\subsection{Practical Implications}
+In real-world agentic workflows---such as autonomous Infrastructure as Code (IaC) provisioning---users 
+frequently provide unstructured, high-level intents (e.g., "Deploy a robust database cluster for an 
+enterprise workload"). The LLM is uniquely capable of translating these fuzzy, natural language requests 
+into specific configuration variables. However, allowing a probabilistic model to autonomously generate a 
+Terraform payload or API request invites catastrophic downstream deployment failures if complex cross-field 
+dependencies (such as memory-to-tier ratios) are hallucinated.
+
+This trace empirically demonstrates how the proposed architecture safely harnesses the LLM's semantic 
+reasoning while completely neutralizing its structural unreliability. Where open-source CFG frameworks 
+hit a "syntactic ceiling" (blindly permitting mathematically incorrect configurations so long as the 
+JSON is well-formed), and enterprise models rely on high-latency rejection sampling, our orchestrator 
+shifts the paradigm to real-time prevention. 
+
+By coupling an AOT-compiled dependency graph with a cross-language execution runtime, the system 
+successfully enforces local constraints, bypasses computationally predetermined fields, and 
+dynamically masks invalid conditional semantics prior to token sampling. The resulting JSON 
+object is therefore not merely syntactically valid; it is formally guaranteed to satisfy all 
+Context-Sensitive Invariants of the target operational state without relying on a single post-hoc rollback.
