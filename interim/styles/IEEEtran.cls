@@ -76,7 +76,7 @@
 %%
 %
 % Available class options 
-% e.g., \documentclass[10pt,conference]{IEEEtran} 
+% e.g. \documentclass[10pt,conference]{IEEEtran} 
 % 
 %             *** choose only one from each category ***
 %
@@ -191,7 +191,7 @@
 %
 % Available CLASSOPTIONs provided:
 % all class option flags (TeX if conditionals) unless otherwise noted,
-% e.g., \ifCLASSOPTIONcaptionsoff
+% e.g. \ifCLASSOPTIONcaptionsoff
 % point size options provided as a single macro:
 % \CLASSOPTIONpt
 % which will be defined as 9, 10, 11, or 12 depending on the document's
@@ -3226,7 +3226,7 @@ Using a default centering column instead}%
 \def\@IEEEeqnarraycolSEPcenter{1000pt plus 0pt minus 1000pt}
 
 % top level default tabskip glues for the start, end, and inter-column
-% may be reset within environments not always at the top level, e.g., \IEEEeqnarraybox
+% may be reset within environments not always at the top level, e.g. \IEEEeqnarraybox
 \edef\@IEEEeqnarraycolSEPdefaultstart{\@IEEEeqnarraycolSEPcenter}% default start glue
 \edef\@IEEEeqnarraycolSEPdefaultend{\@IEEEeqnarraycolSEPcenter}% default end glue
 \edef\@IEEEeqnarraycolSEPdefaultmid{\@IEEEeqnarraycolSEPzero}% default inter-column glue
@@ -5000,7 +5000,7 @@ between column types.}%
 % The optional object decl (declarations) is code that is evaluated just
 % before the object's height is evaluated. Its intented purpose is to allow
 % for the alteration or disabling of code within the object during internal
-% height evaluation (e.g., \long\def\thanks#1{\relax} ).
+% height evaluation (e.g. \long\def\thanks#1{\relax} ).
 % This special code is not invoked if/when the object is rendered at the end.
 %
 % The nominal vspace is the target value of the added vspace and the minimum
@@ -5019,7 +5019,7 @@ between column types.}%
 % top line height - top baselineskip). Otherwise, the height of the first line
 % of the object is ignored as far as the calculations are concerned.
 % This algorithm is adequate for objects that appear at the top of a page
-% (e.g., titles) where \topskip spacing is used.
+% (e.g. titles) where \topskip spacing is used.
 %
 % However, as explained on page 78 of the TeXbook, interline spacing is more
 % complex when \baselineskip is being used (indicated by \prevdepth > 
@@ -5040,7 +5040,7 @@ between column types.}%
 % Offset is a manual adjustment that is added to the height calculations of
 % object irrespective of the value of \prevdepth. It is useful when the top
 % baselineskip will result in a noninteger unit height object placement even
-% if the object itself has integral height. e.g., a footnotesize baselineskip
+% if the object itself has integral height. e.g. a footnotesize baselineskip
 % is used before the object, thus an offset of, say -3pt, can be given as a
 % correction.
 
@@ -5840,7 +5840,7 @@ between column types.}%
 % the rest of the word, can take zero or one argument.
 \providecommand{\IEEEPARstartWORDCAPSTYLE}{\MakeUppercase}
 % This is the horizontal separation distance from the drop letter to the main text.
-% Lengths that depend on the font (e.g., ex, em, etc.) will be referenced
+% Lengths that depend on the font (e.g. ex, em, etc.) will be referenced
 % to the font that is active when \IEEEPARstart is called. 
 \providecommand{\IEEEPARstartSEP}{0.15em}
 % V1.7 horizontal offset applied to the left of the drop cap.

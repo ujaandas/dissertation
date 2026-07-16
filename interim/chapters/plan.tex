@@ -47,7 +47,7 @@ dissertation.
 \item Benchmark system throughput (Tokens-Per-Second) against baseline 
 unconstrained models and purely CFG-based frameworks like Outlines.
 \item Measure Semantic Adherence by formally quantifying the success rate of the 
-$\mathcal{O}(0)$ deterministic bypass across highly constrained schemas (e.g., 
+$\mathcal{O}(0)$ deterministic bypass across highly constrained schemas (e.g. 
 recursive network topologies).
 \item Finalize the manuscript and thesis defense presentation.
 \end{itemize}
@@ -59,13 +59,13 @@ several boundary conditions are established:
 
 \begin{itemize}
     \item The framework will be evaluated against a restricted, highly constrained 
-    subset of a production DSL (e.g., OpenAPI 3.0 equivalent payloads).
+    subset of a production DSL (e.g. OpenAPI 3.0 equivalent payloads).
     \item To maintain deterministic $\mathcal{O}(0)$ performance, the semantic 
     evaluator is strictly constrained to \textit{local state invariants} present 
     within the current generation context. Verification against external, 
-    asynchronous data sources (e.g., live database lookups) is outside the 
+    asynchronous data sources (e.g. live database lookups) is outside the 
     research scope.
     \item The architecture remains closely coupled to the specific BPE vocabulary 
-    of the base model (e.g., Llama-3). Major modifications to the underlying 
+    of the base model (e.g. Llama-3). Major modifications to the underlying 
     tokenizer may require adjustments to the Python sanitization pipeline.
 \end{itemize}

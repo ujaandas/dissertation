@@ -6,21 +6,17 @@ loss. This project directly addresses these professional responsibilities by
 engineering deterministic guardrails that physically prevent LLMs from executing 
 semantically invalid operational states. 
 
-Furthermore, all neural benchmarking will utilize open-weights models (e.g., 
+Furthermore, all neural benchmarking will utilize open-weights models (e.g. 
 LLaMA-class architectures) to ensure complete reproducibility and transparency. 
 
-In accordance with university guidelines on academic integrity, the author 
-transparently discloses the use of external literature and Generative AI tools 
-during the development of this project.
-
-The foundational design of the compiler front-end and Abstract Syntax Tree (AST) 
+A lot of the foundational design of the compiler front-end and
 parsing pipeline was heavily inspired by the methodologies detailed in 
 \textit{Crafting Interpreters}~\cite{nystrom2021crafting}. While the overarching 
 Directed Acyclic Graph (DAG) architecture, semantic resolution, and mathematical 
 proofs are entirely original, the core compiler codebase was predominantly 
-handwritten by the author to ensure precise memory and state control.
+handwritten to ensure precise memory and state control.
 
-Generative AI (Large Language Models) was utilized strictly as an auxiliary 
+Generative AI was utilized strictly as an auxiliary 
 engineering and drafting assistant. During software development, AI was employed 
 to aid in initial architectural discovery, audit critical C++ execution hotzones 
 for performance optimizations, and assist in reviewing unit tests and Pull 
@@ -28,5 +24,5 @@ Requests (PRs). All AI-assisted code reviews and PR interactions are
 transparently documented within the project's version-controlled GitHub 
 repository. 
 
-For the drafting of this manuscript, AI was used solely for copyediting, 
+For the drafting of this manuscript, AI was used solely for language adjustments, 
 structural refinement, and formatting LaTeX syntax.

@@ -96,7 +96,7 @@ bound via implicit identifiers:
     \item \textbf{\texttt{this}:} Available exclusively within an 
     \texttt{invariant} block. It acts as a recursive pointer to the current 
     \texttt{spec} object, allowing the parser to walk down deeply nested schemas 
-    via dot-notation (e.g., \texttt{this.buyer.address.zipcode}).
+    via dot-notation (e.g. \texttt{this.buyer.address.zipcode}).
 \end{itemize}
 
 To prevent infinite left-recursion during AST construction and to maintain 
@@ -106,12 +106,12 @@ followed by Equality (\texttt{==}, \texttt{!=}), Comparison (\texttt{>},
 \texttt{in}), Arithmetic Terms/Factors, and finally Primary Expressions.
 
 \subsubsection{Type Promotion and Native Constraints}
-A major limitation of standard JSON Schema is specification bloat (e.g., using 
+A major limitation of standard JSON Schema is specification bloat (e.g. using 
 verbose keys like \texttt{exclusiveMinimum} or \texttt{maxLength}). The 
 \texttt{invariants} DSL eliminates this by leveraging the \texttt{field} 
 refinement types to execute native mathematical expressions.
 
-As the lexer reads atomic literals (e.g., \texttt{500} or \texttt{"USD"}), the 
+As the lexer reads atomic literals (e.g. \texttt{500} or \texttt{"USD"}), the 
 parser maps these directly to foundational C++ types to ensure zero-overhead 
 validation during the decoding loop. Consequently, array bounds are evaluated 
 dynamically via property accessors (\texttt{value.length <= 20}), and standard 
@@ -135,7 +135,7 @@ compiler separates concerns into discrete traversal passes over the AST nodes:
 
 \begin{enumerate}
     \item \textbf{Resolution and Binding Pass:} The visitor traverses the tree 
-    to resolve all identifier references (e.g., \texttt{this.unit\_price}) to 
+    to resolve all identifier references (e.g. \texttt{this.unit\_price}) to 
     their corresponding symbol declarations. This establishes the lexical scope 
     and ensures no constraints reference undeclared fields.
     \item \textbf{Type-Checking Pass (Planned):} A subsequent pass will strictly 
@@ -162,7 +162,7 @@ To determine the order of token generation, $G$ must be linearized via a
 topological sort. However, this introduces a critical edge case: what happens if 
 $G$ is not linearly sortable? 
 
-If a schema defines recursive or mutually dependent constraints (e.g., field $A$ 
+If a schema defines recursive or mutually dependent constraints (e.g. field $A$ 
 must be greater than field $B$, but field $B$ is defined as a fraction of field 
 $A$), the graph contains a directed cycle. Mathematically, a topological ordering 
 is only possible if $G$ is a Directed Acyclic Graph (DAG). During graph 
@@ -182,7 +182,7 @@ and committed before the downstream constraint ($v$) is evaluated.
 To execute this linearized DAG, the C++ runtime requires a mechanism to track 
 cross-field variables. At its core, the \textit{Environment Map} is simply a 
 symbol table---a \texttt{std::unordered\_map} mapping string identifiers to a 
-\texttt{std::variant} of foundational C++ types (e.g., \texttt{double}, 
+\texttt{std::variant} of foundational C++ types (e.g. \texttt{double}, 
 \texttt{int}, \texttt{std::string}, \texttt{bool}).
 
 As the Python driver loop prompts the LLM to generate values following the 
@@ -212,7 +212,7 @@ bytecode generation pipeline.
 
 \subsection{Bridging Python and C++}
 The architecture relies on a strict hybrid execution model. Python remains the 
-\textit{de facto} standard for neural network inference (e.g., PyTorch, 
+\textit{de facto} standard for neural network inference (e.g. PyTorch, 
 HuggingFace, Llama\_cpp), making it the mandatory host for the autoregressive 
 LLM. However, executing the Directed Acyclic Graph (DAG) and evaluating 
 Context-Sensitive Invariants (CSIs) natively in Python would incur severe latency 
@@ -271,7 +271,7 @@ Byte-Pair Encoding (BPE) sub-word tokens.
 During inference, the model must eventually terminate value generation and exit 
 the JSON field. To do so, it frequently generates a single, combined token 
 containing both the final string characters and the structural JSON exit 
-characters (e.g., the token \texttt{",} containing the closing quote and comma).
+characters (e.g. the token \texttt{",} containing the closing quote and comma).
 
 This creates a critical conflict between the syntactic JSON structure and the 
 semantic C++ evaluation. If the LLM attempts to output the token \texttt{USD",}, 
@@ -316,7 +316,7 @@ Driver Loop.
 
 The driver loop physically dictates the generation sequence by executing the 
 linearized DAG. For each schema field, the loop injects the structural JSON key 
-(e.g., \texttt{"quantity": }) directly into the context window. It then delegates 
+(e.g. \texttt{"quantity": }) directly into the context window. It then delegates 
 the process to the neural network to generate the scalar value, applying the 
 $\tilde{z}_t = z_t + M_{\text{cfg},t}$ logit mask via the C++ integration.
 

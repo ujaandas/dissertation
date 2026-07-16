@@ -931,7 +931,7 @@ FUNCTION {name.or.dash}
 }
 
 % Converts the number string on the top of the stack to
-% "numerical ordinal form" (e.g., "7" to "7th"). There is
+% "numerical ordinal form" (e.g. "7" to "7th"). There is
 % no artificial limit to the upper bound of the numbers as the
 % least significant digit always determines the ordinal form.
 FUNCTION {num.to.ordinal}
@@ -950,7 +950,7 @@ FUNCTION {num.to.ordinal}
 }
 
 % If the string on the top of the stack begins with a number,
-% (e.g., 11th) then replace the string with the leading number
+% (e.g. 11th) then replace the string with the leading number
 % it contains. Otherwise retain the string as-is. s holds the
 % extracted number, t holds the part of the string that remains
 % to be scanned.
@@ -1020,7 +1020,7 @@ FUNCTION {word.to.num}
 
 
 % Converts the string on the top of the stack to numerical
-% ordinal (e.g., "11th") form.
+% ordinal (e.g. "11th") form.
 FUNCTION {convert.edition}
 { duplicate$ empty$ 'skip$
     { duplicate$ #1 #1 substring$ is.num
@@ -1388,7 +1388,7 @@ FUNCTION {format.edition}
 
 % This is used to format the booktitle of a conference proceedings.
 % Here we use the "intype" field to provide the user a way to 
-% override the word "in" (e.g., with things like "presented at")
+% override the word "in" (e.g. with things like "presented at")
 % Use of intype stops the emphasis of the booktitle to indicate that
 % we no longer mean the written conference proceedings, but the
 % conference itself.
