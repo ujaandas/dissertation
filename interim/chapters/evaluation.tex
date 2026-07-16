@@ -1,17 +1,20 @@
 \section{Appraisal \& Reflection}
 
 The evolution of this project from a LoRA-based neuro-symbolic hypothesis to a 
-strict deterministic compiler represents a significant, yet highly successful, 
+strict deterministic compiler represents a significant, yet (hopefully) successful, 
 methodological pivot. 
 
 Initially, the assumption was that complex structural constraints required neural 
 weight alignment or continuous speculative rollbacks. However, hands-on systems 
 engineering revealed that in safety-critical domains, structural guarantees 
 cannot rely on probabilistic alignment. By physically wresting structural control 
-away from the LLM, we achieved formal guarantees that fine-tuning could never 
+away from the LLM, we achieved formal guarantees that fine-tuning could seldom 
 reliably provide. 
+
+In a way, it is akin to applying modern agentic development ideas to \textit{inside}
+the inference/generation loop.
 
 The most significant engineering hurdle to date was bridging the ML/PL divide---%
 specifically, resolving the "exit door" tokenizer conflict across the Python/C++ 
-boundary. Overcoming this validated the hybrid architecture and provided a 
+boundary. Overcoming this (fully) will validate the hybrid architecture and provided a 
 profound lesson in the realities of applied machine learning infrastructure.
