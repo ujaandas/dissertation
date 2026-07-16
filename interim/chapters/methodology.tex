@@ -108,7 +108,85 @@ To guarantee that any downstream implementation of this framework can reproduce 
 topologies, the Lexer and Parser are strictly governed by an Extended Backus-Naur Form (EBNF) grammar,
 which can be found in Appendix A. 
 
-\subsection{Compiler Backend-End and Execution Runtime}
+\subsection{Compiler Back-End and Execution Runtime}
+While the front-end produces the Abstract Syntax Tree (AST), the compiler back-end is responsible 
+for processing this tree, resolving scope, and lowering the schema into an executable format 
+capable of masking LLM logits in real-time. 
+
+\subsubsection{AST Traversal and Compilation Passes}
+To translate the AST into an execution plan, the back-end employs the standard visitor design 
+pattern. Rather than evaluating the tree in a single pass, the compiler separates concerns into 
+discrete traversal passes over the AST nodes:
+
+\begin{enumerate}
+    \item \textbf{Resolution and Binding Pass:} The visitor traverses the tree to resolve all 
+    identifier references (e.g., \texttt{this.unit\_price}) to their corresponding symbol 
+    declarations. This establishes the lexical scope and ensures no constraints reference 
+    undeclared fields.
+    \item \textbf{Type-Checking Pass (Planned):} A subsequent pass will strictly type-check 
+    the AST prior to execution, ensuring operators are statically valid for their operands 
+    (e.g., throwing a compilation error if the schema attempts to perform arithmetic on a 
+    \texttt{String} type).
+    \item \textbf{Graph Construction Pass:} The final pass extracts the resolved dependencies 
+    to construct the execution topology.
+\end{enumerate}
+
+\subsubsection{Dependency Resolution and Cyclic Constraints}
+To enforce Context-Sensitive Invariants (CSIs) without expanding the state-space of the 
+syntactic FSM, the back-end extracts a formal dependency graph during the final compilation pass:
+
+\begin{equation}
+G = (V, E)
+\end{equation}
+
+Here, vertices $V$ correspond to the target schema fields, and edges $E$ represent logical or 
+mathematical dependencies. An edge $(u, v) \in E$ indicates that field $v$ requires the 
+resolved value of field $u$ to evaluate its constraint. 
+
+To determine the order of token generation, $G$ must be linearized via a topological sort. 
+However, this introduces a critical edge case: what happens if $G$ is not linearly sortable? 
+
+If a schema defines recursive or mutually dependent constraints (e.g., field $A$ must be 
+greater than field $B$, but field $B$ is defined as a fraction of field $A$), the graph 
+contains a directed cycle. Mathematically, a topological ordering is only possible if $G$ is 
+a Directed Acyclic Graph (DAG). During the graph construction pass, the compiler utilizes 
+Kahn's algorithm (or depth-first search back-edge detection) to identify cycles. Because 
+autoregressive language modeling is fundamentally a forward-time sequential process, mutually 
+recursive generation constraints are physically unresolvable at runtime. If a cycle is detected, 
+the compiler intentionally aborts, throwing a compilation error and forcing the developer to 
+refactor the schema topology.\footnote{Further developments here are being looked into, such as partial completions of fields, or "back-tracking" approaches.}
+
+Assuming a valid DAG, the topological sort yields a strict execution sequence, mathematically 
+guaranteeing that all upstream dependencies ($u$) are generated and committed before the 
+downstream constraint ($v$) is evaluated.
+
+\subsubsection{The Environment Map}
+To execute this linearized DAG, the C++ runtime requires a mechanism to track cross-field 
+variables. At its core, the \textit{Environment Map} is simply a symbol table---a 
+\texttt{std::unordered\_map} mapping string identifiers to a \texttt{std::variant} of 
+foundational C++ types (e.g., \texttt{double}, \texttt{int}, \texttt{std::string}, \texttt{bool}).
+
+As the Python driver loop prompts the LLM to generate values following the topological order, 
+the completed strings are parsed, cast to their respective variant types, and stored in the 
+Environment Map. When the runtime needs to evaluate a downstream invariant, the compiled C++ 
+lambdas capture this map by reference, performing $\mathcal{O}(1)$ lookups to retrieve the 
+required variables and execute the associated \texttt{std::function}. 
+
+\subsubsection{Hardcoded Bindings}
+In standard compiler development, the target runtime execution environment must be proven 
+viable before the automated front-end transpiler is finalized. To validate the C++ Environment 
+Map and the Python driver loop independently of the AST parser, initial development utilized 
+a hardcoded prototype.
+
+Rather than relying on the incomplete Visitor passes to dynamically emit execution instructions, 
+the compiled target state for our evaluation schemas was authored manually for a simple schema/example. The topological order, 
+the dependency edges, and the constraint evaluations were written as explicit C++ lambdas and 
+bound to Python utilizing \texttt{pybind11}. 
+
+This methodological isolation proved the core mechanics: a C++ symbol table executing a 
+predetermined topological order can successfully constrain a Python-based LLM generation loop 
+in real-time. With the execution runtime de-risked, Phase 2 will focus entirely on completing 
+the Visitor passes and bytecode generation pipeline.
 
 \subsection{Bridging Python and C++}
 
