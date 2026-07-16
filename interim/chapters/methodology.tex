@@ -189,6 +189,46 @@ in real-time. With the execution runtime de-risked, Phase 2 will focus entirely 
 the Visitor passes and bytecode generation pipeline.
 
 \subsection{Bridging Python and C++}
+The architecture relies on a strict hybrid execution model. Python remains the \textit{de facto} 
+standard for neural network inference (e.g., PyTorch, HuggingFace, Lamma_cpp), making it the mandatory 
+host for the autoregressive LLM. However, executing the Directed Acyclic Graph (DAG) and 
+evaluating Context-Sensitive Invariants (CSIs) natively in Python would incur severe latency 
+penalties due to the Global Interpreter Lock (GIL) and dynamic typing overhead. Consequently, 
+the state memory and mathematical evaluation logic must reside in C++, which also makes it 
+easier to interop with the compiled DSL artifacts.
+
+\subsubsection{The Interoperability Layer}
+To bridge this execution divide, the C++ runtime is compiled as a shared library and exposed 
+to the Python driver loop via \texttt{pybind11}. This integration allows the Python orchestrator 
+to instantiate and interact with the C++ Environment Map natively, bypassing the overhead of 
+inter-process communication (IPC) or JSON serialization delays typical of other architectures.
+
+The interface is deliberately minimal, designed around a state-handoff paradigm. The C++ runtime 
+exposes a core evaluation method that accepts the currently active schema field identifier and 
+the LLM's proposed string value. It executes the associated compiled lambdas and returns a 
+deterministic \texttt{ValidationStatus} enumeration: \texttt{Valid}, \texttt{PartialValid}, 
+or \texttt{Invalid}.
+
+\subsubsection{The Logits Processor Handoff}
+This cross-language bridge is physically operationalized within a custom \texttt{LogitsProcessor} 
+subclass inside Python's inferencing loop, which uses \texttt{llama_cpp}. During inference, prior to token sampling, the processor 
+intercepts the top-$k$ candidate tokens. For each candidate, the integration executes the following sequence:
+
+\begin{enumerate}
+    \item The Python loop decodes the candidate token \texttt{ID} into its string representation.
+    \item The string is passed across the \texttt{pybind11} boundary to the C++ runtime.
+    \item The C++ engine evaluates the string against the local constraints for the active DAG node. 
+    If the node contains cross-field invariants, the C++ engine performs an $\mathcal{O}(1)$ lookup 
+    against its internal Environment Map to resolve the required upstream variables.
+    \item The resulting status \texttt{enum} is returned to Python. If the status is \texttt{Invalid}, 
+    the Python processor applies the $-\infty$ mask to the corresponding index in the logits tensor 
+    ($\tilde{z}_t = z_t + M_{\text{cfg},t}$).
+\end{enumerate}
+
+By restricting the cross-language payload strictly to primitive strings and enumerations, the 
+architecture maintains high inference throughput (Tokens-Per-Second). The heavy 
+computational lifting---relational mathematics, variable resolution, and DAG state 
+management---is entirely encapsulated within the highly optimized C++ backend.
 
 \subsection{Neural Delegation and Logit Processing}
 
