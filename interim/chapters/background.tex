@@ -1,73 +1,54 @@
 \section{Background \& Research}
-The pursuit of formally verified, structured generation primarily centers around 
-inference/run-time constraint decoding. To contextualize the necessity of a deterministic 
-orchestrator, we have to analyze the actual, underlying mechanisms utilized by current 
-state-of-the-art frameworks, specifically isolating the latency and verification 
-deadlock between fast syntactic masking and slow semantic evaluation.
+The pursuit of formally verified generation centers around inference-time 
+constraint decoding. To contextualize our deterministic orchestrator, we must 
+analyze the underlying mechanisms of current frameworks, specifically isolating 
+the latency-verification deadlock between fast syntactic masking and slow 
+semantic evaluation.
 
 \subsection{CFG and FSM Masking}
-The standard method for enforcing structural validity relies on projecting the 
-model's generative vocabulary onto a formal grammar during the decoding step. 
-Open-source frameworks such as Outlines~\cite{willard2023efficient} and 
-LMQL~\cite{beurer2023prompting} achieve this by pre-compiling a target schema 
-(e.g., a JSON Schema or Pydantic model) into a Context-Free Grammar (CFG) or 
-regular expression. This expression is subsequently translated into a deterministic 
-Finite State Machine (FSM). 
+Standard structural enforcement projects the model's vocabulary onto a formal 
+grammar during decoding. Frameworks like Outlines~\cite{willard2023efficient} 
+and LMQL~\cite{beurer2023prompting} compile schemas into Context-Free Grammars 
+(CFGs), which are translated into deterministic Finite State Machines (FSMs). 
+At each timestep $t$, the FSM masks invalid tokens in the vocabulary space $V$ 
+to $-\infty$. This highly optimized lookup guarantees CFG adherence with 
+negligible latency.
 
-During autoregressive generation, the FSM tracks the current syntactic state. At 
-each timestep $t$, the engine computes a boolean mask over the transformer's 
-vocabulary space $V$, mapping the logits of invalid tokens to $-\infty$. Because 
-this mask lookup is heavily optimized, these systems guarantee adherence to CFGs 
-with negligible inference latency.
+However, the memoryless nature of FSM-based decoding renders it incapable of 
+enforcing Context-Sensitive Invariants (CSIs). An FSM can verify floating-point 
+syntax, but it cannot evaluate cross-field mathematical expressions; attempting 
+to encode such global state dependencies would cause a combinatorial state-space 
+explosion. 
 
-However, the inherently memoryless nature of FSM-based decoding renders it 
-fundamentally incapable of enforcing Context-Sensitive Invariants (CSIs). Complex 
-domain-specific languages (DSLs) frequently demand cross-field arithmetic bounds, 
-dynamic type resolution, or referential integrity. An FSM can verify that a value 
-is a valid floating-point number, but it cannot evaluate mathematical expressions 
-against previously generated fields. Attempting to encode such dynamic, global 
-state dependencies directly within an FSM would result in a combinatorial 
-state-space explosion. 
-
-Consequently, purely CFG-based tools hit a hard "syntactic ceiling." They provide 
+Consequently, purely CFG-based tools hit a hard "syntactic ceiling," providing 
 the illusion of correctness by ensuring syntactically perfect, yet semantically 
-blind, outputs. To break this ceiling, an architecture must upgrade the generative 
-constraint from a memoryless CFG to a Directed Acyclic Graph (DAG)-aware state machine, 
-bridging cross-node dependencies without sacrificing masking speeds.
+blind, outputs. Breaking this ceiling requires upgrading the generative constraint 
+from a memoryless CFG to a Directed Acyclic Graph (DAG)-aware state machine.
 
 \subsection{Semantic-Aware Decoding and the Latency Penalty}
-To enforce operational semantics, recent literature has explored integrating 
-symbolic validation directly into the generation trajectory, moving beyond purely 
-local token masking.
-
-PICARD~\cite{scholak2021picard}, for instance, parses the top-$k$ beams into 
-Abstract Syntax Trees (ASTs) during decoding and prunes candidates that violate 
-database schemas. While this elevates constraint enforcement from syntax to 
-semantics, it falls victim to the "guess and check" fallacy. The neural model 
-itself remains unaware of global constraints, frequently proposing invalid 
-distributions and forcing the system into repeated, high-latency rejection cycles.
+To enforce operational semantics, recent literature integrates symbolic validation 
+directly into the generation trajectory. PICARD~\cite{scholak2021picard}, for 
+instance, parses top-$k$ beams into Abstract Syntax Trees (ASTs) and prunes 
+schema-violating candidates. However, this falls victim to the "guess and check" 
+fallacy: the neural model remains unaware of global constraints, forcing the 
+system into repeated, high-latency rejection cycles.
 
 Similarly, Syncromesh~\cite{poesia2022synchromesh} employs completion engines 
-that query an external abstract machine to compute admissible continuations 
-during generation. While mathematically rigorous, this introduces an 
-"over-synchronization trap"; the continuous token-level interaction between the 
-neural decoder and external symbolic state tracker results in severe computational 
-overhead that strangles inference throughput.
+that query an external abstract machine to compute admissible continuations. 
+While mathematically rigorous, this introduces an "over-synchronization trap"; 
+continuous token-level interaction between the neural decoder and the symbolic 
+tracker severely strangles inference throughput.
 
-To mitigate these continuous costs, Kogler et al.~\cite{kogler2026towards} 
-decouple semantic verification from token-level decoding by delegating constraint 
-evaluation to discrete structural boundaries. When a completed element violates 
-a constraint, the system performs a speculative rollback, truncating the cache 
-and forcing the model to regenerate the element. While this preserves symbolic 
-rigor, it still relies entirely on high-latency backtracking. 
+To mitigate this, Kogler et al.~\cite{kogler2026towards} delegate constraint 
+evaluation to discrete structural boundaries, performing speculative rollbacks 
+when completed elements violate constraints. While preserving symbolic rigor, 
+it still relies entirely on high-latency backtracking. 
 
-Ultimately, the literature reveals a fundamental paradigm flaw: existing semantic 
-architectures focus on \textit{correction} rather than \textit{prevention}. Any viable formal 
-verification framework must resolve this latency-verification "deadlock", so to say. By 
-introducing a deterministic orchestrator, our proposed architecture physically 
-decouples the enforcement of structural topology from neural generation entirely. 
-Rather than punishing the model post-hoc for invalid trajectories, the system 
-dynamically masks invalid semantics before token sampling, and completely bypasses 
-the LLM for computationally predetermined fields (achieving $\mathcal{O}(1)$ latency). 
-This yields the formal rigor of an abstract machine without the ruinous overhead 
-of rollbacks or token-by-token synchronization.
+Ultimately, existing semantic architectures share a fundamental paradigm flaw: 
+they focus on \textit{correction} rather than \textit{prevention}. To resolve 
+this latency-verification deadlock, our deterministic orchestrator physically 
+decouples structural topology enforcement from neural generation. Rather than 
+punishing the model post-hoc, the system dynamically masks invalid semantics 
+before sampling, and completely bypasses the LLM for computationally predetermined 
+fields (achieving $\mathcal{O}(0)$ neural latency). This yields the formal rigor 
+of an abstract machine without the ruinous overhead of rollbacks.
