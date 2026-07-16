@@ -1,11 +1,11 @@
-\section{End-to-End Example}
+\subsection{End-to-End Example}
 To concretize the theoretical architecture outlined in the previous sections, we 
 provide a dry-run trace of the entire compilation and execution pipeline. We 
 trace a \texttt{CloudProvision} schema from raw DSL source code through AST 
 parsing, DAG linearization, and finally into real-time autoregressive logit 
 masking.
 
-\subsection{Phase 1: Source Specification (DSL)}
+\subsubsection{Phase 1: Source Specification (DSL)}
 Consider the following schema written in the \texttt{invariants} DSL. It 
 dictates the valid configurations for a cloud server deployment, including 
 memory bounds, instance counts, and strict tiering rules.
@@ -37,7 +37,7 @@ spec CloudProvision {
 }
 \end{verbatim}
 
-\subsection{Phase 2: Compiler Front-End (AST to DAG)}
+\subsubsection{Phase 2: Compiler Front-End (AST to DAG)}
 During the Ahead-of-Time (AOT) compilation phase, the parser constructs the 
 Abstract Syntax Tree (AST). The resolution pass binds the identifiers, 
 identifying four discrete schema fields (the vertices $V$) and two 
@@ -58,7 +58,7 @@ strictly required generation sequence: \texttt{base\_ram} $\rightarrow$
 \texttt{tier}. Because no cycles are detected, the compiler finalizes the 
 bytecode instructions and passes the sequence to the Python driver loop.
 
-\subsection{Phase 3: Runtime Execution and Logit Masking}
+\subsubsection{Phase 3: Runtime Execution and Logit Masking}
 With the execution plan finalized, the Python driver loop begins the inference 
 process, utilizing the C++ Environment Map to track state.
 
@@ -111,7 +111,7 @@ The LLM is physically blocked from hallucinating the wrong tier. The distributio
 collapses to the next highest probability, forcing the model to generate 
 \texttt{"enterprise"}, which the C++ engine successfully validates.
 
-\subsection{Practical Implications}
+\subsubsection{Practical Implications}
 In real-world agentic workflows---such as autonomous Infrastructure as Code 
 (IaC) provisioning---users frequently provide unstructured, high-level intents 
 (e.g., "Deploy a robust database cluster for an enterprise workload"). The LLM 
