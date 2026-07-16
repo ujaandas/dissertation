@@ -118,8 +118,9 @@
 
         packages = {
           empty = buildTex ./empty;
-          proposal = buildTex ./proposal;
           ieee = buildTex ./ieee;
+          proposal = buildTex ./proposal;
+          interim = buildTex ./interim;
         };
 
         devShells.default = pkgs.mkShell {
