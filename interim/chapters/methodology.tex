@@ -1,166 +1,120 @@
 \section{Where Are We Now?}
-The overall system operates as a compilation and inference pipeline. First, an 
-annotated DSL specification is compiled into a 
-verification structure referred to as the Syntax Oracle. The Oracle 
-enforces both syntactic and semantic constraints during text generation. Second, 
-the Oracle is integrated into the inference loop of an LLM, 
-constraining token generation through dynamic masking and post-hoc semantic 
-validation. Finally, the Oracle is used offline to synthesize training data 
-used to fine-tune the base model through LoRA~\cite{hu2021lora}, enabling 
-the model to internalize structural constraints.
 
-\subsection{Specification Language and Schema Compilation}
-Rather than relying on a statically defined grammar, the proposed system 
-introduces a specification protocol that extends JSON Schema with 
-CSI annotations. These annotations allow 
-domain constraints to be expressed directly within the schema definition (e.g., 
-relational constraints such as \texttt{max\_instances $\ge$ min\_instances}).
+\subsection{Architectural Overview}
+The original proposal suggested a pipeline relying on speculative cache rollbacks and 
+post-hoc semantic validation. However, applied engineering revealed that 
+post-hoc correction incurs unacceptable latency. Consequently, the architecture has been 
+re-engineered into a more deterministic compiler and driver loop orchestrator. 
 
-The annotated schema is parsed by a Schema Compiler, which generates an 
-executable verification structure referred to as the Syntax Oracle. The Oracle is 
-formally defined as:
+Rather than allowing the LLM to autonomously navigate structural topology and punishing 
+it for semantic violations, the current system treats the LLM strictly as a value-generation 
+co-processor. The framework operates as a compilation and inference pipeline: a Domain-Specific 
+Language (DSL) is parsed into an Abstract Syntax Tree (AST), compiled into an executable 
+Directed Acyclic Graph (DAG), and evaluated at runtime by a C++ Abstract Machine.
 
-\begin{equation}
-O = \langle M_{\text{syn}}, E_{\text{sem}} \rangle
-\end{equation}
+That is to say, each field's "constraints" are compiled into an executable piece of bytecode, 
+and any dependencies of a given field form the directed edges of the DAG. Upon solving for this 
+DAG---linearizing it via topological sort---we ascertain a strict, required order of generation. 
+The Python orchestrator then manually constructs the structural keys following this exact order, 
+utilizing the LLM solely for value generation by providing the pre-written key as tokenized past context.
 
-where $M_{\text{syn}}$ enforces syntactic validity and $E_{\text{sem}}$ 
-evaluates semantic constraints.
+To make this concrete, consider a simple relational constraint where field $A$ must be strictly 
+greater than field $B$ ($A > B$). The compiler registers $B$ as a dependency of $A$. The DAG 
+linearization ensures $B$ is generated and resolved first, allowing its concrete value to serve 
+as the dynamic lower bound when masking the logits for $A$. 
 
-\subsubsection{Syntactic Module}
-The syntactic component $M_{\text{syn}}$ is constructed by translating the 
-schema's CFG into a deterministic FSM:
+This deterministic ordering scales elegantly to more complex, multi-node invariants. For instance, 
+if a schema dictates that a \texttt{discounted\_price} must exactly equal \texttt{base\_price} 
+multiplied by $(1 - \texttt{discount\_rate})$, the DAG forces both upstream operands to be fully 
+resolved and committed to the C++ environment map before the engine even attempts to evaluate 
+the \texttt{discounted\_price} node. Once resolved, the engine possesses the exact mathematical 
+state required to either severely constrain the LLM's vocabulary or bypass the neural generation 
+entirely. By physically depriving the LLM of the ability to choose \textit{what} to generate next, 
+we eradicate out-of-order structural hallucinations.
 
-\begin{equation}
-M_{\text{syn}} = (Q, \Sigma, \delta, q_0, F)
-\end{equation}
+\subsection{Compiler Front-End: Specification and Parsing}
+To facilitate the translation of schema constraints into an executable state machine, we developed 
+a custom Domain-Specific Language (DSL) titled \texttt{invariants}. While maintaining type parity 
+with the OpenAPI 3.0 specification, this DSL fundamentally shifts the paradigm from static structural 
+declarations to dynamic Context-Sensitive Invariant (CSI) annotations. 
 
-where:
+The primary architectural objective of the compiler front-end is to parse this DSL into an Abstract 
+Syntax Tree (AST) that clearly delineates \textit{when} a constraint should be evaluated and 
+\textit{what} mathematical logic it contains. To achieve this deterministic parsing, the language 
+architecture is strictly bifurcated into Statements and Expressions.
+
+\subsubsection{Statements: Syntactic Scaffolding and Semantic Anchors}
+Statements act as the structural scaffolding of the AST. Crucially, statements do not evaluate to a 
+value. Their sole purpose in the compiler pipeline is to declare contracts, bind scope, and instruct the 
+runtime on \textit{when} to execute a rule. This creates discrete "semantic anchors" for the downstream 
+Python Orchestrator.
 
 \begin{itemize}
-\item $Q$ is the set of parser states,
-\item $\Sigma$ corresponds to the model tokenizer vocabulary $V$,
-\item $\delta : Q \times \Sigma \rightarrow Q$ defines valid transitions,
-\item $q_0$ is the initial state, and
-\item $F$ denotes the set of terminal states.
+    \item \textbf{Specification Declarations (\texttt{spec}):} 
+    The highest-level declaration in the AST, 
+    functioning similarly to a \texttt{class} or \texttt{struct}. When the Oracle enters a \texttt{spec}, 
+    it initializes the localized semantic dependency graph ($G$) for that specific scope.
+
+    \item \textbf{Field Declarations (\texttt{field}):} 
+    A \texttt{field} maps directly to a key in the downstream JSON schema. Architecturally, 
+    it acts as a refinement type wrapper. By encapsulating constraints within a \texttt{field}, 
+    the compiler knows these are \textit{context-free} anchors. They are to be evaluated 
+    immediately by the syntactic module ($M_{\text{syn}}$) the moment the LLM finishes generating 
+    the local token sequence.
+
+    \item \textbf{Invariant Declarations (\texttt{invariant}):} 
+    Conversely, an \texttt{invariant} operates at the \texttt{spec} level to declare 
+    \textit{context-sensitive} rules. By separating \texttt{invariant} from \texttt{field}, 
+    the compiler explicitly flags these blocks to be deferred. They are evaluated by the 
+    semantic module ($E_{\text{sem}}$) only when all cross-field dependencies have been 
+    topologically resolved.
 \end{itemize}
 
-This FSM encodes the structural constraints of the DSL and ensures that 
-generated sequences remain syntactically valid, utilizing the efficient guided generation 
-principles established in~\cite{willard2023efficient}.
+\footnote{This naming convention is \textit{highly} likely to change, perhaps to something more obvious like "global" and "local" constraints.}
 
-\subsubsection{Semantic Module}
-To capture cross-field dependencies without incurring exponential state 
-growth, semantic constraints are represented as a directed dependency graph:
+\subsubsection{Expressions}
+If statements define the topology, expressions represent the actual computational payload. 
+An expression is any segment of code that evaluates to a distinct value. The parser's ultimate 
+goal is to transpile these expressions directly into executable C++ lambdas. 
 
-\begin{equation}
-G = (V, E)
-\end{equation}
+To ensure deterministic compilation, the scope of any expression is strictly bound via implicit identifiers:
+\begin{itemize}
+    \item \textbf{\texttt{value}:} Available exclusively within a \texttt{field} block. 
+    It represents the localized, context-free token sequence currently being evaluated.
+    \item \textbf{\texttt{this}:} Available exclusively within an \texttt{invariant} block. 
+    It acts as a recursive pointer to the current \texttt{spec} object, allowing the parser to 
+    walk down deeply nested schemas via dot-notation (e.g., \texttt{this.buyer.address.zipcode}).
+\end{itemize}
 
-where vertices $V$ correspond to generated fields and edges $E$ represent 
-logical constraints between fields. Each edge $e \in E$ is compiled into 
-an executable validation function.
+To prevent infinite left-recursion during AST construction and to maintain standard mathematical 
+rigor, the parser strictly enforces operator precedence. Logical Implication (\texttt{->}) acts 
+as the highest-level conditional boundary, followed by Equality (\texttt{==}, \texttt{!=}), 
+Comparison (\texttt{>}, \texttt{in}), Arithmetic Terms/Factors, and finally Primary Expressions 
+(atomic literals or parenthetical groupings). 
 
-Rather than evaluating all constraints continuously, semantic checks are 
-triggered only when the FSM reaches designated terminal states. This 
-event-driven design minimizes computational overhead while ensuring that 
-completed DSL elements satisfy the specified invariants.
+\subsubsection{Type Promotion and Native Constraints}
+A major limitation of standard JSON Schema is specification bloat (e.g., using verbose keys 
+like \texttt{exclusiveMinimum} or \texttt{maxLength}). The \texttt{invariants} DSL eliminates 
+this by leveraging the \texttt{field} refinement types to execute native mathematical expressions.
 
-\subsection{Integration with Autoregressive Generation}
-The Syntax Oracle is integrated into the inference process of the language 
-model by modifying the generation loop prior to token sampling. Specifically, 
-a custom logits processor---similar to those utilized in the Transformers library~\cite{wolf2020transformers}--
-intercepts the model's output distribution and 
-applies syntactic constraints. Let
+As the lexer reads atomic literals (e.g., \texttt{500} or \texttt{"USD"}), the parser maps these 
+directly to foundational C++ types to ensure zero-overhead validation during the decoding loop. 
+Consequently, array bounds are evaluated dynamically via property accessors (\texttt{value.length <= 20}), 
+and standard \texttt{enum} array checks are replaced entirely by mathematical set membership 
+(\texttt{value in ["USD", "EUR"]}).
 
-\begin{equation}
-z_t \in \mathbb{R}^{|V|}
-\end{equation}
+\subsubsection{Formal Grammar}
+To guarantee that any downstream implementation of this framework can reproduce the exact AST 
+topologies, the Lexer and Parser are strictly governed by an Extended Backus-Naur Form (EBNF) grammar,
+which can be found in Appendix A. 
 
-denote the raw logit vector produced by the model at timestep $t$. The 
-constrained logits are computed as:
+\subsection{Compiler Backend-End and Execution Runtime}
 
-\begin{equation}
-\tilde{z}_t = z_t + M_{\text{cfg},t}
-\end{equation}
+\subsection{Bridging Python and C++}
 
-where $M_{\text{cfg},t} \in \{0, -\infty\}^{|V|}$ is a syntax mask 
-derived from the current FSM state. Invalid tokens are assigned $-\infty$, 
-preventing their selection during sampling.
+\subsection{Neural Delegation and Logit Processing}
 
-\subsection{Semantic Validation and Rollback}
-When the FSM reaches a designated terminal state, the generated token 
-subsequence corresponding to a DSL element is extracted and evaluated 
-by the semantic module. Let
+\subsection{In Practice}
 
-\begin{equation}
-Y_{\text{node}} = \{y_i, y_{i+1}, \dots, y_j\}
-\end{equation}
 
-denote the token span representing a completed element.
 
-If the semantic constraints are satisfied, generation proceeds normally. 
-Otherwise, the inference process performs a rollback by truncating the model's 
-key-value cache to the state preceding the invalid sequence. The model is then 
-forced to regenerate the element under additional constraints derived from the 
-failed validation.
-
-This rollback mechanism, inspired by speculative decoding techniques~\cite{leviathan2023fast}, 
-ensures that generated outputs remain consistent with the specified schema while allowing 
-the model to explore alternative valid continuations.
-
-\subsection{Oracle-Guided Model Adaptation}
-While runtime verification guarantees structural validity, repeated rollbacks 
-can degrade generation efficiency. To mitigate this issue, the Oracle is used 
-offline to synthesize a dataset of valid DSL instances.
-
-Dataset generation is performed using coverage-guided traversal of the 
-dependency graph $G$, ensuring that diverse structural configurations and 
-edge cases are represented. The resulting dataset $D$ is used to fine-tune 
-a pre-trained language model using Low-Rank Adaptation (LoRA)~\cite{hu2021lora}.
-
-Let the frozen base weight matrix be
-
-\begin{equation}
-W_0 \in \mathbb{R}^{d \times k}.
-\end{equation}
-
-LoRA introduces a trainable low-rank update:
-
-\begin{equation}
-W = W_0 + \Delta W = W_0 + BA
-\end{equation}
-
-where
-
-\begin{equation}
-B \in \mathbb{R}^{d \times r}, \quad A \in \mathbb{R}^{r \times k}
-\end{equation}
-
-and $r$ is the rank of the adaptation matrices.
-
-Training optimizes the standard causal language modeling objective:
-
-\begin{equation}
-\mathcal{L} = - \sum_{t=1}^{T} \log P_{\theta}(y_t \mid y_{<t}, X)
-\end{equation}
-
-where $X$ represents the natural language instruction and $y_t$ denotes 
-tokens drawn from Oracle-verified sequences.
-
-Through this process, the model learns to internalize common schema 
-constraints, reducing the frequency of runtime corrections during inference.
-
-\subsection{Implementation Details}
-The prototype system will be implemented using a hybrid Python/C++ architecture. 
-The language model and training pipeline will be developed in Python using the PyTorch~\cite{paszke2019pytorch} 
-framework and the HuggingFace Transformers library. The Syntax Oracle and Schema Compiler 
-will be implemented in C++ to enable efficient finite-state execution and low-latency 
-constraint evaluation. Interoperability between the neural inference engine and the Oracle 
-will be achieved using \texttt{pybind11}~\cite{jakob2024pybind11}, allowing direct access to tensors and enabling 
-modification of model logits during generation.
-
-Experiments will be conducted using an open-weight transformer model (e.g., LLaMA-class models~\cite{grattafiori2024llama}) 
-deployed on GPU hardware. All components of the system, including schema specifications, 
-generated datasets, and training configurations, will be version-controlled to 
-ensure reproducibility.
