@@ -1,47 +1,58 @@
 \section{Introduction}
 
-% Discuss rise of LLMs in automated system config/API synthesis
-% Shift from HitL to agentic workflows/AI agents (ie; x402)
+% LLMs are transitioning from chatbots to autonomous agents, but their probabilistic nature
+% makes them v dangerous for rigid, safety-critical work
 \subsection{Motivation}
-In recent years, the deployment of Large Language Models (LLMs) has transitioned
-from simple, explanatory or otherwise "conversational" interfaces, to highly
-mission-critical integrations with autonomous AI and agentic workflows~\cite{autogpt2023}.
-This shift towards "AI agents" and automated system configuration---exemplified
-by frameworks such as AutoGPT~\cite{autogpt2023}, OpenClaw~\cite{openclaw2025}, and the x402~\cite{x4022025} protocol---is indicative
-of an increasing reliance on these models to synthesize complex API calls and
-cloud infrastructure definitions with minimal human-in-the-loop verification
-~\cite{openclaw2025}. While the transformer architecture~\cite{vaswani2017attention} has demonstrated
-remarkable fluency in natural language, its application in safety-critical
-structural synthesis remains somewhat dubious. In industry, the move towards
-fully autonomous agents requires that the output not only "looks" like valid
-code, but is also actually \textit{compliant} with the operational state of the
-target system---that is to say, beyond just syntax~\cite{poesia2022synchromesh}.
+In recent years, the deployment of Large Language Models (LLMs) has 
+transitioned from conversational interfaces to mission-critical integrations 
+within autonomous AI and agentic workflows~\cite{autogpt2023}. Frameworks such as 
+AutoGPT~\cite{autogpt2023} and OpenClaw~\cite{openclaw2025} increasingly rely on 
+these models to synthesize complex API calls and cloud infrastructure payloads. 
+However, while the transformer architecture~\cite{vaswani2017attention} demonstrates 
+remarkable fluency, its application in rigid, safety-critical structural synthesis 
+remains dubious. For autonomous agents to function reliably, generated outputs 
+must not only be syntactically valid, but strictly compliant with the deterministic 
+operational state of the target system~\cite{poesia2022synchromesh}.
 
-% Boundary between CFG/CSI (context-sensitive invariants)
-% Why does FSM-based decoding fail? State dependent logic needed?
-\subsection{Problem Statement}
-Current methodologies for steering LLM output primarily rely on constrained
-decoding via Finite State Machines (FSMs) or Context-Free Grammars
-(CFGs)~\cite{poesia2022synchromesh}. While these techniques effectively \textit{guarantee}
-surface-level syntax (e.g., ensuring a bracket follows a key in a JSON object),
-they are fundamentally incapable of enforcing semantic correctness, and any
-errors thereof can only be corrected post-hoc, which is computationally costly~\cite{poesia2022synchromesh}.
 
-In other words, there is an important distinction between pure syntactic validity and
-semantic correctness that modern approaches do not capture. For instance, an FSM
-can ensure a configuration file is "well-formed" JSON, but it cannot verify that
-an assigned IP address is within a previously declared subnet range, or that a
-\texttt{start\_date} chronologically precedes an \texttt{end\_date}. These are
-state-dependent constraints and are therefore beyond the reach of context-free parsers
-utilized by modern tools such as Outlines~\cite{willard2023efficient} or Guidance~\cite{lundberg_guidance_2025}. As a consequence,
-when LLMs encounter these "semantic walls", they either hallucinate invalid
-state transitions, leading to system-wide failures during execution, or post-hoc
-checks that demand another prompt, significantly increasing system latency and
-cost.
+% Syntax vs semantics, currnet tools solve syntax, not semantics
+\subsection{Gaps in the Field}
+We identified a critical gap in the field: current methodologies for steering LLM output rely almost exclusively on 
+Context-Free Grammars (CFGs) and Finite State Machines (FSMs)~\cite{willard2023efficient}. 
+While modern tools like Outlines or Guidance can guarantee surface-level syntax (e.g. 
+ensuring a bracket follows a key in JSON), they are fundamentally incapable of enforcing 
+Context-Sensitive Invariants (CSIs). A CFG cannot verify cross-field dependencies, such as 
+ensuring an assigned IP address fits a dynamically declared subnet, or that a 
+\texttt{total\_price} mathematically equals \texttt{unit\_price} multiplied by 
+\texttt{quantity}. Consequently, enterprise systems are frequently forced into 
+high-latency "post-hoc rejection sampling"---allowing the model to generate a 
+full invalid payload before catching the error and prompting a retry. 
 
-% Introduce dual-process architecture
-\subsection{Proposed Contributions}
-This work proposes a dual-process neuro-symbolic framework in which a schema-specific 
-abstract machine is embedded directly into the LLM's decoding loop to enforce structural
- and semantic constraints, while Oracle-generated traces are used to fine-tune the model 
- and reduce its reliance on runtime intervention.
+
+% Deterministic compiler architecture, take steering wheel away from LLM
+\subsection{Proposed Solution}
+This project aims to bridge this gap by enforcing formal semantic correctness 
+directly during the autoregressive generation loop, eliminating the latency 
+penalty of post-hoc validation, while also providing richer validation semantics
+and methods within the schema itself.
+
+
+\subsection{Project Evolution \& Pivot}
+The original research proposal outlined a dual-objective framework that coupled 
+inference-time verification with training-time Low-Rank Adaptation (LoRA) fine-tuning. 
+The initial hypothesis was that the base LLM would require parameter-efficient alignment to 
+internalize complex structural constraints and reduce the intervention rate of the verification engine.
+
+However, hands-on engineering yielded a critical, unforeseen insight: strict 
+deterministic orchestration effectively neutralizes structural hallucination almost entirely, 
+negating the need for statistical weight updates. Because this approach physically 
+injects the structural topology of the schema, and the C++ runtime forces strict compliance via state 
+evaluation, a lot of the inherent probabilistic unreliability of the neural policy is bypassed. 
+
+As a result, the core research objectives have formally evolved. The focus has 
+deliberately shifted away from neural fine-tuning and towards rigorous compiler
+and systems engineering, enhancing the capabilities of the DSL, finalizing the back-end and
+bytecode VM to generate instructions, and various front-end performance tweaks.
+
+If time allows, the previous ideas regarding auto-generating test examples to train a LoRa module
+will of course be applied, but they are now considered extraneous to the core solution.
