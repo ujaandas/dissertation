@@ -125,7 +125,7 @@
         };
 
         devShells.default = pkgs.mkShell {
-          buildInputs = [ tex ];
+          buildInputs = with pkgs; [ tex-fmt tex ];
         };
       }
     );
