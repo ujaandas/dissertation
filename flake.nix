@@ -121,6 +121,7 @@
           ieee = buildTex ./ieee;
           proposal = buildTex ./proposal;
           interim = buildTex ./interim;
+          final = buildTex ./final;
         };
 
         devShells.default = pkgs.mkShell {
