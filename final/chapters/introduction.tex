@@ -1,5 +1,7 @@
 \section{Introduction}
 
-The deployment of Large Language Models (LLMs) is transitioning from 
-conversational interfaces to mission-critical integrations within autonomous AI 
-and agentic workflows~\cite{autogpt2023}.
+In recent years, we have witnessed the deployment of Large Language Models (LLMs) transitioning from simple, explanatory, or otherwise ''playful'' or ''conversational'' interfaces, to highly mission-critical integrations within autonomous AI and agentic workflows~\cite{}. For instance, an AI agent might be solely responsible for allocating cloud resources and selecting ample amounts of compute~\cite{}; or with the x402 protocol, where agents can autonomously make transactions amongst one another, and must reliably fill-in important payment details and information~\cite{}; or in automated cybersecurity, where autonomous agents continuously scan enterprise networks, write adaptive patches to remediate critical vulnerabilities, and isolate compromised systems in real time~\cite{}.
+
+This shift towards autonomous AI agents is indicative of an increasing reliance on these models to synthesize complex API calls, structure inherently unstructured data (e.g., human text or screengrab data), or execute a precise sequence of actions across diverse API ecosystems. Consequently, even a single formatting error or missed parameter in these structured outputs can lead to catastrophic system failures, making strict schema compliance and reliable structured generation a critical prerequisite for agentic autonomy.
+
+While the transformer architecture~\cite{} has demonstrated remarkable fluency in natural language, its application in safety-critical structured synthesis remains highly precarious. Thus, in production environments, the shift toward fully autonomous agents requires that outputs not only simulate semantic validity, but strictly comply with the runtime constraints of the target system---demanding semantic reliability far beyond mere syntactic correctness~\cite{}.
