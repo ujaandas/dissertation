@@ -1,0 +1,67 @@
+\section{Background \& Research}
+
+\subsection{Structured Generation from LLMs}
+% What structured generation is, why it matters, and the basic
+% autoregressive decoding abstraction.
+
+\subsection{Grammar-Constrained Decoding}
+% The traditional solution to reliable structured generation.
+
+\subsubsection{Formal Grammars}
+% Regex, FSMs, CFGs, pushdown automata; why grammar constraints
+% are attractive for token-level decoding.
+
+\subsubsection{Practical Frameworks}
+% Outlines, llama.cpp, LMQL, etc.
+
+\subsubsection{Limitations of Grammar-Based Decoding}
+% The syntactic ceiling: grammars constrain form, but do not
+% naturally reason about dynamically generated values.
+
+\subsection{Beyond Syntax: Semantic-Constrained Generation}
+% Introduce the distinction between syntax and semantics and
+% establish what semantic constraints actually require.
+
+\subsubsection{Semantic Constraints}
+% Constraints over interpreted values rather than token sequences.
+
+\subsubsection{Context-Sensitive Invariants}
+% Your formal definition and taxonomy/examples of CSIs.
+
+\subsection{Semantic Decoding Architectures}
+% Existing attempts to incorporate semantic reasoning into decoding.
+
+\subsubsection{Parse-and-Validate Approaches}
+% PICARD and related approaches.
+
+\subsubsection{External Constraint Solvers / Completion Engines}
+% SyncroMesh and related approaches.
+
+\subsubsection{Speculative and Backtracking Approaches}
+% Kogler et al. and related approaches.
+
+\subsubsection{In-Loop Semantic Constraint Enforcement}
+% Existing approaches that enforce semantic constraints before
+% sampling, and how your approach differs.
+
+\subsection{Constraint Solving and Deterministic Computation}
+% The machinery underlying the "don't make the LLM generate what
+% the runtime can compute" idea.
+
+\subsection{The Cost of Autoregressive Generation}
+% Why eliminating unnecessary LLM generation is valuable.
+
+\subsection{Declarative Schemas and Business Logic}
+% Why the system needs a way to express semantic relationships.
+
+\subsubsection{Schema-Based Structured Outputs}
+% JSON Schema, OpenAPI, etc.
+
+\subsubsection{Declarative Constraints}
+% Existing ways of expressing relationships/business rules.
+
+\subsubsection{The Expressiveness Gap}
+% Structural schemas vs. rich executable semantic specifications.
+
+\subsection{Neuro-Symbolic Integration}
+% Position the overall architecture conceptually.
