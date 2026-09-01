@@ -16,4 +16,23 @@ Current methodologies for steering Large Language Model outputs rely almost excl
 
 Because FSMs and pushdown automata lack a persistent evaluation environment or variable binding mechanism, they operate entirely stateless with respect to the document's semantic content. A CFG cannot verify that an assigned IP address falls within a dynamically declared subnet, nor can it ensure that a $\texttt{total\_price}$ field mathematically equals the product of $\texttt{unit\_price}$ and $\texttt{quantity}$. Consequently, downstream enterprise systems are forced to rely on high-latency post-hoc rejection sampling---allowing the model to sample an entire syntactically valid payload, only for an external validator to reject it due to logical inconsistency and force a costly generation retry.
 
-This exposes a fundamental trade-off in structured generation: a strict dichotomy between syntactic enforcement and semantic validity. By treating text generation purely as a regular expression matching or syntax-parsing problem, existing systems ignore the global mathematical state of the document being constructed. This creates a computational "wall" in agentic workflows. While models easily generate syntactically valid JSON keys and structure, they systematically fail at multi-variable consistency and cascading calculations. Without a mechanism capable of tracking state and dynamically pruning the probability manifold based on upstream mathematical relationships, structured LLM generation remains brittle, unpredictable, and vulnerable to silent logical hallucinations.
+\subsection{Problem Statement}
+
+This exposes a fundamental trade-off in structured generation: a strict dichotomy between syntactic enforcement and semantic validity. By treating text generation purely as a regular expression matching or syntax-parsing problem, existing systems ignore the global mathematical state of the document being constructed. This creates a computational "wall" in agentic workflows. While models easily generate syntactically valid JSON keys and structure, they systematically fail at multi-variable consistency and cascading calculations. 
+
+In other words, there is an important distinction between pure, syntactic validity and semantic correctness that modern SOTA approaches do not capture. Thus, without a mechanism capable of tracking state and dynamically pruning the probability manifold based on upstream mathematical relationships, structured LLM generation remains brittle, unpredictable, and vulnerable to silent logical hallucinations.
+
+\subsection{Research Objectives}
+
+To bridge the gap between syntactic grammar enforcement and true semantic reliability in autonomous systems, this project pursues three primary goals:
+
+\begin{enumerate}
+  \item \textbf{In-Loop Semantic Enforcement:} 
+  Eliminate the high-latency penalty of post-hoc validation by embedding complex business logic, cross-field dependencies, and mathematical invariants directly into the autoregressive generation loop.
+  \item \textbf{Deterministic Computation Bypasses ("Stealing" Generation):} 
+  Move beyond mere constraint checking by enabling the runtime to automatically compute and solve mathematically constrained variables, removing the GPU token-generation burden for provably predictable fields.
+  \item \textbf{Scalable Schema Expressiveness:} 
+  Provide a high-level, declarative specification interface capable of expressing deep, multi-type hierarchical relationships and CSIs that existing grammar-based frameworks cannot represent.
+\end{enumerate}
+
+On a broader note, we also aim to contribute to the wider discourse on neuro-symbolic integration. By demonstrating how declarative specifications can be compiled into active runtime barriers within the inference loop, we hope to encourage a shift in how SOTA approaches reliability---moving away from post-hoc error correction and toward systems where probabilistic models are securely bounded by deterministic logic from the ground up.
