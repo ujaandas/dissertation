@@ -202,10 +202,19 @@ The implementation avoids deep implementation bloat by focusing on three core le
 \end{itemize}
 
 \subsubsection{Syntactic Parsing and AST Construction}
-% File mapping: lang/src/parser/{parser.cpp, parser.hpp}, lang/src/ast/{expression.hpp, statements.hpp, types.hpp}
-% Recursive descent parsing architecture for statement sequences.
-% Pratt parsing (operator-precedence parsing) for mathematical, logical, and membership expressions.
-% AST hierarchy: ExpressionNode, StatementNode, TypeNode, and memory ownership patterns (smart pointers).
+
+Following lexical analysis, the token stream is ingested by a hand-written recursive descent parser. Rather than relying on parser generators (e.g., Bison or ANTLR) or data-driven Pratt parsing tables, the frontend employs a pure recursive descent architecture. This approach closely mirrors the EBNF grammar, mapping each non-terminal production rule directly to a C++ method.
+
+The parser enforces the 10-level expression precedence hierarchy via the call stack. Lower-precedence functions invoke higher-precedence functions before consuming their respective tokens. For example, \texttt{implication()} delegates to \texttt{disjunction()}, which cascades down to \texttt{term()} and \texttt{factor()}, inherently guaranteeing that mathematical operations bind tighter than logical connectives in the resulting tree.
+
+The AST is partitioned into three distinct domains, implemented via \texttt{std::variant}:
+\begin{itemize}
+    \item \textbf{Statements (\texttt{Stmt}):} Represent the structural scaffolding of the DSL, including \texttt{ModuleStmt}, \texttt{SpecStmt}, \texttt{FieldStmt}, and \texttt{InvariantStmt}.
+    \item \textbf{Expressions (\texttt{Expr}):} Represent evaluable logic, such as \texttt{BinaryExpr}, \texttt{PostfixExpr}, \texttt{IdentifierExpr}, and \texttt{LiteralExpr}.
+    \item \textbf{Types (\texttt{Type}):} Represent data schema bounds, isolating \texttt{SimpleType} primitives from nested \texttt{ArrayType} and \texttt{MapType} definitions.
+\end{itemize}
+
+To ensure memory safety and zero-overhead teardown without a garbage collector, the AST enforces strict tree ownership semantics. Every child node is wrapped in a \texttt{std::unique\_ptr}, guaranteeing that the destruction of the root \texttt{ModuleStmt} recursively and safely deallocates the entire execution graph.
 
 \subsubsection{AST Inspection via the Visitor Pattern}
 % File mapping: lang/src/ast/visitors/{printer.cpp, tree_printer.cpp}
