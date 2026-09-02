@@ -1,9 +1,18 @@
 \section{Methodology}
 
 \subsection{Architectural Overview}
-% End-to-end pipeline execution model: From raw DSL specification to constrained token generation.
-% High-level separation of concerns: Ahead-of-Time (AOT) static compilation vs. Just-in-Time (JIT) dynamic runtime execution.
-% The pipeline flow: Specification -> AST -> Bound AST -> Dependency Graph (Kahn's Sort) -> C++ Runtime Session -> Python/pybind11 Orchestrator -> LLM Logit Masking.
+The primary design objective of \texttt{invariants} is to enforce semantic relationships and mathematical consistency in structured model outputs while imposing as small a latency penalty on the autoregressive generation loop as possible. Standard structured generation approaches primarily constrain the model according to the syntactic structure of the target output, while semantic properties are commonly handled through prompting, post-hoc validation, or repeated generation. In contrast, \texttt{invariants} treats constrained decoding as a compilation and execution problem: a declarative specification is compiled ahead of time into an executable representation of its types, constraints, and dependencies, which is subsequently queried during inference to determine how each field may be generated. This, in turn, allows us to "optimize" the structure of the schema and how it's processed by the LLM.
+
+In any case, a core design paradigm in the resultant architecture is the separation of static compilation from dynamic execution, with an Ahead-of-Time (AOT) compilation phase, the product of which is consumed by a Just-in-Time (JIT) execution phase. In regards to the AOT phase, the written \texttt{invariants} specification is first parsed into an Abstract Syntax Tree (AST), semantically bound, and analyzed to extract dependencies between fields. These dependencies are represented as a directed graph and, where possible, linearized into a topological execution order. The compiled representation is then loaded by the runtime engine---managed by the JIT phase, which maintains the values of fields generated during the current inference session and evaluates constraints against this state. During generation, the Python orchestration layer communicates with this runtime for each active field, allowing the runtime to determine whether a proposed token is admissible under the constraints established by the specification. Invalid token choices are removed from the model's probability distribution before sampling, while fields whose values are completely determined by previously resolved values can be computed directly by the runtime without invoking the language model, thereby saving both latency and compute.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.85\linewidth]{figures/architectural_overview.png}
+    \caption{\textbf{System Architecture and Execution Flow.} The framework is divided into an Ahead-of-Time (AOT) static compilation phase—which parses the DSL, verifies types, and linearizes dependencies via topological sorting—and a Just-in-Time (JIT) dynamic execution phase, which performs in-loop logit filtering and deterministic value computation across the \texttt{pybind11} boundary.}
+    \label{fig:arch_overview}
+\end{figure}
+
+The remainder of this chapter details each stage of this architecture in depth. Section~\ref{sec:dsl_grammar} defines the specification language and its underlying formal grammar. Section~\ref{sec:compiler_frontend} describes lexical analysis, syntactic parsing, and the two-pass semantic binder. Section~\ref{sec:dependency_analysis} explains static dependency extraction, graph construction, and execution scheduling via Kahn's algorithm. Section~\ref{sec:runtime_engine} details the C++ runtime engine, environment state evaluation, and deterministic value bypasses. Finally, Section~\ref{sec:bindings_and_orchestration} covers the \texttt{pybind11} native bindings, zero-copy logit manipulation, and the Python generation loop orchestration.
 
 \subsection{The Specification Language and Formal Grammar}
 \subsubsection{Formal Grammar Definition}
