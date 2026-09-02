@@ -17,12 +17,14 @@ The remainder of this chapter details each stage of this architecture in depth. 
 \subsection{The Specification Language}
 \label{sec:dsl_grammar}
 
-To bridge the gap between unstructured autoregressive sampling and deterministic state validation, the system requires a specification language that is significantly more expressive than standard context-free schemas. While serialization standards such as JSON Schema or OpenAPI define valid structural typings, they lack executable semantics for cross-field mathematical invariants and conditional dependencies. Additionally, as the use of \texttt{invariants} dissuades post-hoc validation, the idea is that most business logic schema validation is performed in the inference loop, and thus must be easily or simply expressible by the language.
+To bridge the gap between unstructured autoregressive sampling and deterministic state validation, the system requires a specification language capable of expressing semantic relationships that cannot be represented solely through structural schema constraints. While serialization standards such as JSON Schema or OpenAPI define valid structural typings, they lack executable semantics for cross-field mathematical invariants/arithmetic and conditional relationships, collection membership and derived values. Additionally, as the use of \texttt{invariants} dissuades post-hoc validation, the design assumes that a substantial subset of business-logic validation is performed within the inference loop, and thus must be easily or simply expressible by the language.
 
-As such, the \texttt{invariants} Domain-Specific Language (DSL) provides a declarative syntax for specifying types, intra-field boundary constraints, and global relational invariants across single- and multi-specification modules. The grammar is designed to be parsed unambiguously via deterministic top-down techniques, enabling the compiler frontend to statically extract data dependencies prior to inference.
+As such, the \texttt{invariants} Domain-Specific Language (DSL) provides a declarative syntax for specifying types, intra-field boundary constraints, and global relational invariants (i.e., CSIs) across single- and multi-specification modules. The grammar is designed to be parsed unambiguously via deterministic top-down techniques, enabling the compiler frontend to statically extract data dependencies prior to inference\footnote{It is important to distinguish syntactic expressiveness from semantic expressiveness. The concrete syntax of \texttt{invariants} is intentionally context-free and amenable to deterministic parsing; the additional expressive power arises from the semantic evaluation of expressions over structured runtime state, including cross-field arithmetic and conditional dependencies.}.
+
+The language design prioritises four properties: structural compositionality, deterministic parsing, statically identifiable dependencies, and runtime-evaluable relational constraints. These requirements impose a deliberate separation between the concrete syntax of the language and the semantic constraint system executed during inference.
 
 \subsubsection{Core Language Primitives}
-Before defining the formal grammar, it is necessary to establish the semantic hierarchy of an \texttt{invariants} program. The language is built upon five foundational primitives:
+Before defining the formal grammar, it is necessary to establish the structure and hierarchy of an \texttt{invariants} program. The language is built upon five primitives:
 
 \begin{itemize}
     \item \textbf{Module:} 
@@ -46,7 +48,6 @@ Before defining the formal grammar, it is necessary to establish the semantic hi
 
 With the architectural primitives established, the formal syntax of the \texttt{invariants} DSL is defined using Extended Backus-Naur Form (EBNF). The grammar is designed to be parsed unambiguously via deterministic top-down techniques, enabling the compiler frontend to statically extract data dependencies prior to inference. Listing~\ref{lst:ebnf_grammar} outlines the top-level structural declarations and expression precedence hierarchy.
 
-\vfill \eject
 \begin{lstlisting}[caption={\texttt{invariants} Formal EBNF Grammar.}, label={lst:ebnf_grammar}]
 module        = { spec } ;
 
@@ -139,6 +140,44 @@ list          = "[", [ expression,
 
 \subsubsection{Type System and Expression Semantics}
 \label{sec:type_system}
+
+With the syntactic structure established, the semantics of the DSL dictate how these expressions are typed, scoped, and evaluated during runtime constraint verification. 
+
+The language implements a statically verifiable type system to prevent execution errors during the generation loop. Types are resolved during the semantic binding phase and fall into three categories:
+\begin{itemize}
+    \item \textbf{Primitive Types:} Scalar values including \texttt{Number} (internally represented as IEEE 754 double-precision floating-point values), \texttt{Integer} (which are represented internally using the same numeric representation as \texttt{Number} values)\footnote{That is to say, their distinction is semantic/static.}, \texttt{String} (UTF-8 encoded literals), and \texttt{Boolean} (\texttt{true} and \texttt{false}).
+    \item \textbf{Composite Types:} Homogeneous data structures expressed as \texttt{Array<T>} and associative \texttt{Map<K, V>}, where \texttt{T}, \texttt{K}, and \texttt{V} can be any valid primary type.
+    \item \textbf{Nominal Spec Typings:} Any valid identifier matching a declared \texttt{spec} can serve as a type annotation. This facilitates hierarchical compositional schemas, where complex JSON payloads are modeled as trees of nested sub-specifications.
+\end{itemize}
+
+Expressions in \texttt{invariants} are pure, side-effect-free predicates. During validation, they evaluate to a boolean truth value; during deterministic bypass calculations, they yield a dynamic scalar value. The grammar encodes operator precedence and associativity directly into its production rules, resolving without requiring backtracking.
+
+\begin{table}[!t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{c l c p{0.48\columnwidth}}
+\hline
+\textbf{Prec.} & \textbf{Operator} & \textbf{Assoc.} & \textbf{Semantic Function} \\ \hline
+1  & \texttt{.}, \texttt{[\dots]} & L & Member access, array/map indexing \\
+2  & \texttt{!}, \texttt{-} & R & Logical NOT, unary negation \\
+3  & \texttt{*}, \texttt{/}, \texttt{\%} & L & Multiplicative arithmetic \\
+4  & \texttt{+}, \texttt{-} & L & Additive arithmetic \\
+5  & \texttt{in}, \texttt{not in} & -- & Collection membership \\
+6  & \texttt{<}, \texttt{<=}, \texttt{>}, \texttt{>=} & L & Relational ordering \\
+7  & \texttt{==}, \texttt{!=} & L & Value equality \\
+8  & \texttt{\&\&} & L & Short-circuit conjunction \\
+9  & \texttt{||} & L & Short-circuit disjunction \\
+10 & \texttt{->} & R & Logical implication \\ \hline
+\end{tabular}
+\caption{Operator precedence and semantic roles in the \texttt{invariants} DSL.}
+\label{tab:operator_precedence}
+\end{table}
+
+
+Field references are explicitly qualified using the reserved \texttt{this} keyword, establishing the current specification as the evaluation context (e.g., \texttt{this.unit\_price}). Nested properties are traversed using left-to-right dot notation.
+
+A critical feature of this algebra is the logical implication operator (\texttt{->}). Semantically equivalent to $\neg P \lor Q$, this operator enables declarative conditional bounds without procedural branching. For example, \texttt{this.tier == "Enterprise" -> this.storage >= 1000;} evaluates to true if the tier is standard, but enforces a strict mathematical lower bound the moment the generated value establishes that the enterprise condition holds. Because implication is right-associative ($A \rightarrow B \rightarrow C \equiv A \rightarrow (B \rightarrow C)$), complex conditional cascades can be chained within a single invariant block.
 
 
 \subsection{Compiler Frontend and Intermediate Representation}
