@@ -1,0 +1,112 @@
+\section{Methodology}
+
+\subsection{Architectural Overview}
+% End-to-end pipeline execution model: From raw DSL specification to constrained token generation.
+% High-level separation of concerns: Ahead-of-Time (AOT) static compilation vs. Just-in-Time (JIT) dynamic runtime execution.
+% The pipeline flow: Specification -> AST -> Bound AST -> Dependency Graph (Kahn's Sort) -> C++ Runtime Session -> Python/pybind11 Orchestrator -> LLM Logit Masking.
+
+\subsection{The Specification Language and Formal Grammar}
+\subsubsection{Formal Grammar Definition}
+% Concrete EBNF grammar specifications (docs/lang_grammar/{expression,statements,types}.ebnf).
+% Production rules for specs, fields, invariants, refinement constraints, and terminating semicolons.
+% Scoping and qualification semantics: the `this` context keyword, dot-notation traversal, and explicit typing.
+
+\subsubsection{Type System and Expression Semantics}
+% Supported primitive types: Number (IEEE 754 float), Integer (int64_t), String, Boolean, Null.
+% Composite types: Array, Map<K, V>, and user-defined spec references.
+% Expression algebra: Arithmetic (+, -, *, /, %), Relational (<, <=, >, >=, ==, !=), Logical (&&, ||, !).
+% Domain-specific operators: Implication (->) for conditional invariants, Set membership (IN, NIN, NI).
+
+\subsection{Compiler Frontend and Intermediate Representation}
+\subsubsection{Lexical Analysis and Tokenization}
+% File mapping: lang/src/lexer/{lexer.cpp, token.cpp}
+% Zero-copy string scanning, token representations, source location tracking for compiler diagnostics.
+% Handling literals, identifiers, keywords, structural delimiters, and numeric formatting.
+
+\subsubsection{Syntactic Parsing and AST Construction}
+% File mapping: lang/src/parser/{parser.cpp, parser.hpp}, lang/src/ast/{expression.hpp, statements.hpp, types.hpp}
+% Recursive descent parsing architecture for statement sequences.
+% Pratt parsing (operator-precedence parsing) for mathematical, logical, and membership expressions.
+% AST hierarchy: ExpressionNode, StatementNode, TypeNode, and memory ownership patterns (smart pointers).
+
+\subsubsection{AST Inspection via the Visitor Pattern}
+% File mapping: lang/src/ast/visitors/{printer.cpp, tree_printer.cpp}
+% Decoupling traversals from node declarations: Tree serialization, syntax formatting, and debugging utilities.
+
+\subsection{Semantic Analysis and Symbol Resolution}
+\subsubsection{Lexical Scoping and Symbol Table Architecture}
+% File mapping: lang/src/binder/symbol_table.cpp, lang/src/resolver/symbol_table.cpp
+% Hierarchical symbol table design: Module scope vs. Spec scope.
+% Storing and querying spec definitions, field declarations, and invariant blocks.
+
+\subsubsection{Two-Pass Semantic Binding}
+% File mapping: lang/src/binder/{binder.cpp, bound_expr.hpp, bound_stmt.hpp}
+% Pass 1 (Type Collection & Symbol Registration): Registering all specs and declaring field signatures to allow forward references.
+% Pass 2 (Expression & Type Resolution): Type-checking expression trees, validating operand type compatibility, checking dot-notation member access validity.
+% Resolving `this` references dynamically against the active spec symbol scope.
+
+\subsection{Dependency Analysis and Execution Scheduling}
+\subsubsection{Static Dependency Extraction}
+% File mapping: lang/src/analysis/{dependency_extractor.cpp, dependency_analyzer.cpp}
+% Traversing bound ASTs to discover data-flow requirements between fields.
+% Classifying dependencies: Intra-spec dependencies (field-to-field) vs. Inter-spec cross-references (composite object access).
+
+\subsubsection{Directed Acyclic Graph (DAG) Construction and Cycle Detection}
+% File mapping: lang/src/analysis/{dependency_graph.cpp, dependency_graph.hpp}
+% Modeling the fields of a schema as vertices and directional data requirements as directed edges ($u \to v$).
+% Detecting circular dependencies at compile time via Depth-First Search (DFS) back-edge analysis.
+
+\subsubsection{Topological Sequencing via Kahn's Algorithm}
+% Implementation of Kahn's Algorithm: Indegree array initialization, zero-indegree queue processing, and monotonic sequence extraction.
+% Resolving out-of-order schema declarations into a strictly ordered runtime execution schedule.
+% Ensuring independent parameters precede downstream composite constraints.
+
+\subsection{The Runtime Engine and Constraint Verification}
+\subsubsection{Environment State and Symbol Resolution}
+% File mapping: lang/src/runtime/{runtime.cpp, runtime.hpp, types.hpp}
+% Fast in-memory state representation: Hash-map-backed runtime environment mapping qualified paths to dynamic values (`std::variant`).
+% Scoped lookups and nested object path evaluation (`profile.vcpu_cores`).
+
+\subsubsection{Incremental AST Evaluation}
+% File mapping: lang/src/runtime/{evaluator.cpp, evaluator.hpp}
+% Interpreting expressions against partial environment states.
+% Short-circuit evaluation for logical connectives and conditional implications ($A \to B$).
+
+\subsubsection{Deterministic Value Bypasses}
+% Detection of equality-constrained assignments (`value == <expr>`).
+% Automatic evaluation of downstream fields whose input variables are completely satisfied in the current environment.
+% Computing and committing values directly in C++, bypassing the LLM completely.
+
+\subsection{Native Interoperability and Zero-Copy Logit Masking}
+\subsubsection{The Python/C++ Interface via \texttt{pybind11}}
+% File mapping: lang/src/bindings/bindings.cpp
+% Exposing the `EngineSession` interface to the host Python interpreter.
+% Memory boundary management: Passing references and string views across the FFI without heap copying.
+
+\subsubsection{Zero-Copy In-Place Logit Manipulation}
+% Native buffer access via `pybind11::array_t<float, pybind11::array::c_style | pybind11::array::forcecast>`.
+% Streaming token evaluation: Validating partial string prefixes against active AST constraints.
+% Overwriting invalid token probabilities with $-\infty$ directly inside the model's output logits buffer.
+% Structural character handling: Committing JSON delimiters (`{`, `}`, `,`, `:`) and string escapes natively.
+
+\subsection{Python Orchestration and Decoding Control Loop}
+\subsubsection{Buffer Management and Generation State}
+% File mapping: llm/src/invariants/{Buffer.py, State.py}
+% Managing the raw character stream, active field tracking, and token-to-character reconciliation.
+% Synchronizing the physical text generation window with the C++ state machine's expected symbol.
+
+\subsubsection{The Constrained Inference Loop}
+% File mapping: llm/src/invariants/{Engine.py, Processor.py}
+% Interfacing with inference backends (e.g., `llama.cpp`).
+% The unified execution cycle:
+%   1. Query C++ session for active field and deterministic status.
+%   2. If deterministic: execute C++ bypass, append solved value, advance state.
+%   3. If non-deterministic: apply in-place C++ logit mask, sample next token, stream characters, commit on boundary delimiter.
+
+\subsubsection{Comprehensive Verification Strategy}
+% Granular Unit Testing with GoogleTest (`lang/tests/`):
+%   - Lexer and Parser edge cases (operators, types, statements).
+%   - Semantic Binder and Symbol Table resolution tests.
+%   - Dependency Graph cycle-detection and topological sorting validation.
+%   - Runtime evaluator operations and edge-case invariants.
+% Python integration test suite (`llm/tests/`): Verifying `Buffer`, `Processor`, and end-to-end token generation loops.
