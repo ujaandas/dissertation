@@ -1,67 +1,54 @@
-\section{Background \& Research}
+\section{Background \& Related Work}
 
-\subsection{Structured Generation from LLMs}
-% What structured generation is, why it matters, and the basic
-% autoregressive decoding abstraction.
+\subsection{Autoregressive Generation and Structured Decoding}
+% 1. Mathematical foundation of autoregressive sampling (logits, softmax, greedy/top-k/top-p).
+% 2. The emergence of structured output requirements in autonomous pipelines.
 
 \subsection{Grammar-Constrained Decoding}
-% The traditional solution to reliable structured generation.
+\subsubsection{Formal Language Theory in Decoding}
+% FSMs, Regular Expressions, Context-Free Grammars (CFGs), pushdown automata.
+% How token masks are constructed from state transitions.
 
-\subsubsection{Formal Grammars}
-% Regex, FSMs, CFGs, pushdown automata; why grammar constraints
-% are attractive for token-level decoding.
+\subsubsection{Modern Frameworks and Implementations}
+% Outlines (regex-to-FSM indexing), llama.cpp (GBNF grammars), xgrammar, Guidance.
 
-\subsubsection{Practical Frameworks}
-% Outlines, llama.cpp, LMQL, etc.
+\subsubsection{The Syntactic Ceiling}
+% Why CFGs/PDAs are stateless relative to semantic state.
+% Incapability of handling multi-variable arithmetic, forward references, or dynamic bounds.
 
-\subsubsection{Limitations of Grammar-Based Decoding}
-% The syntactic ceiling: grammars constrain form, but do not
-% naturally reason about dynamically generated values.
+\subsection{Semantic Steering and Constrained Decoding Architectures}
+\subsubsection{Parse-and-Validate Architectures}
+% Early attempts like PICARD (incremental SQL parsing and beam filtering).
 
-\subsection{Beyond Syntax: Semantic-Constrained Generation}
-% Introduce the distinction between syntax and semantics and
-% establish what semantic constraints actually require.
+\subsubsection{Solver-Augmented and Target-Completion Systems}
+% SyncroMesh (target language completion and constraint solvers).
 
-\subsubsection{Semantic Constraints}
-% Constraints over interpreted values rather than token sequences.
+\subsubsection{Speculative Generation and Tree-Search Backtracking}
+% Kogler et al., lookahead masks, rollback mechanisms, and why backtracking incurs latency spikes.
 
-\subsubsection{Context-Sensitive Invariants}
-% Your formal definition and taxonomy/examples of CSIs.
+\subsubsection{The Gap: In-Loop Execution vs. Post-Hoc Recovery}
+% Synthesizing the prior art: existing methods either backtrack retroactively
+% or rely on heavy external solvers rather than native compile-time scheduling.
+% (Crucial: Critique the field here, but leave your specific implementation details for Chapter 3).
 
-\subsection{Semantic Decoding Architectures}
-% Existing attempts to incorporate semantic reasoning into decoding.
+\subsection{Declarative Specifications and Schema Expressiveness}
+\subsubsection{Passive Structural Schemas}
+% JSON Schema, OpenAPI, Pydantic: type descriptions, static enums, surface-level validation.
 
-\subsubsection{Parse-and-Validate Approaches}
-% PICARD and related approaches.
+\subsubsection{Context-Sensitive Invariants (CSIs)}
+% Formal definition of CSIs: cross-field bounds, multi-variable arithmetic, covariant dependencies.
 
-\subsubsection{External Constraint Solvers / Completion Engines}
-% SyncroMesh and related approaches.
+\subsubsection{The Expressiveness Gap in Generation Tooling}
+% Why current tools treat schemas as passive output validators rather than 
+% executable directed acyclic graphs (DAGs).
 
-\subsubsection{Speculative and Backtracking Approaches}
-% Kogler et al. and related approaches.
+\subsection{Systems-Level Cost of Autoregressive Inference}
+\subsubsection{Memory Bandwidth and the KV Cache Bottleneck}
+% Why generating tokens one by one is computationally expensive (memory-bound, KV-cache pressure).
 
-\subsubsection{In-Loop Semantic Constraint Enforcement}
-% Existing approaches that enforce semantic constraints before
-% sampling, and how your approach differs.
-
-\subsection{Constraint Solving and Deterministic Computation}
-% The machinery underlying the "don't make the LLM generate what
-% the runtime can compute" idea.
-
-\subsection{The Cost of Autoregressive Generation}
-% Why eliminating unnecessary LLM generation is valuable.
-
-\subsection{Declarative Schemas and Business Logic}
-% Why the system needs a way to express semantic relationships.
-
-\subsubsection{Schema-Based Structured Outputs}
-% JSON Schema, OpenAPI, etc.
-
-\subsubsection{Declarative Constraints}
-% Existing ways of expressing relationships/business rules.
-
-\subsubsection{The Expressiveness Gap}
-% Structural schemas vs. rich executable semantic specifications.
+\subsubsection{Deterministic Computation and Value Bypass}
+% Constraint satisfaction, symbolic simplification, and the computational 
+% advantage of computing deterministic fields in O(1) CPU time vs. GPU sampling.
 
 \subsection{Neuro-Symbolic Integration}
-% Position the overall architecture conceptually.
+% Positioning the hybrid model: neural generative policies bounded by deterministic symbolic runtimes.
