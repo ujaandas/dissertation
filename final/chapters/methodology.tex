@@ -14,17 +14,37 @@ In any case, a core design paradigm in the resultant architecture is the separat
 
 The remainder of this chapter details each stage of this architecture in depth. Section~\ref{sec:dsl_grammar} defines the specification language and its underlying formal grammar. Section~\ref{sec:compiler_frontend} describes lexical analysis, syntactic parsing, and the two-pass semantic binder. Section~\ref{sec:dependency_analysis} explains static dependency extraction, graph construction, and execution scheduling via Kahn's algorithm. Section~\ref{sec:runtime_engine} details the C++ runtime engine, environment state evaluation, and deterministic value bypasses. Finally, Section~\ref{sec:bindings_and_orchestration} covers the \texttt{pybind11} native bindings, zero-copy logit manipulation, and the Python generation loop orchestration.
 
-\subsection{The Specification Language and Formal Grammar}
+\subsection{The Specification Language}
 \label{sec:dsl_grammar}
 
 To bridge the gap between unstructured autoregressive sampling and deterministic state validation, the system requires a specification language that is significantly more expressive than standard context-free schemas. While serialization standards such as JSON Schema or OpenAPI define valid structural typings, they lack executable semantics for cross-field mathematical invariants and conditional dependencies. Additionally, as the use of \texttt{invariants} dissuades post-hoc validation, the idea is that most business logic schema validation is performed in the inference loop, and thus must be easily or simply expressible by the language.
 
 As such, the \texttt{invariants} Domain-Specific Language (DSL) provides a declarative syntax for specifying types, intra-field boundary constraints, and global relational invariants across single- and multi-specification modules. The grammar is designed to be parsed unambiguously via deterministic top-down techniques, enabling the compiler frontend to statically extract data dependencies prior to inference.
 
+\subsubsection{Core Language Primitives}
+Before defining the formal grammar, it is necessary to establish the semantic hierarchy of an \texttt{invariants} program. The language is built upon five foundational primitives:
+
+\begin{itemize}
+    \item \textbf{Module:} 
+    The highest-level compilation unit. A module represents a complete text file or string payload containing one or more interlinked specifications.
+
+    \item \textbf{Specification (\texttt{spec}):} 
+    The primary structural boundary, analogous to a class in object-oriented programming or an object in JSON Schema. A spec defines a distinct data entity (e.g., \texttt{CloudClusterQuote}) and encapsulates its internal fields and rules.
+
+    \item \textbf{Field (\texttt{field}):} 
+    A concrete, typed key-value pair that will physically materialize in the final JSON output. Fields drive the LLM generation process and can optionally contain local validation constraints (see below).
+
+    \item \textbf{Invariant (\texttt{invariant}):} 
+    A relational assertion block that governs the global state of the schema. Unlike fields, invariants are "virtual"---they do not emit keys into the final output JSON. They exist solely as execution barriers to enforce cross-field consistency, and do so using the same constraints as Specifications (e.g., ensuring \texttt{total\_price} equals \texttt{unit\_price * quantity}).
+
+    \item \textbf{Constraint:} 
+    An individual mathematical or logical expression declared inside a field or invariant block. Constraints evaluate to boolean truth values during validation or scalar values during deterministic bypasses.
+\end{itemize}
+
 \subsubsection{Formal Grammar Definition}
 \label{sec:grammar_def}
 
-The formal syntax of the \texttt{invariants} DSL is defined using Extended Backus-Naur Form (EBNF). Listing~\ref{lst:ebnf_grammar} outlines the top-level structural declarations and expression precedence hierarchy.
+With the architectural primitives established, the formal syntax of the \texttt{invariants} DSL is defined using Extended Backus-Naur Form (EBNF). The grammar is designed to be parsed unambiguously via deterministic top-down techniques, enabling the compiler frontend to statically extract data dependencies prior to inference. Listing~\ref{lst:ebnf_grammar} outlines the top-level structural declarations and expression precedence hierarchy.
 
 \vfill \eject
 \begin{lstlisting}[caption={\texttt{invariants} Formal EBNF Grammar.}, label={lst:ebnf_grammar}]
@@ -118,10 +138,8 @@ list          = "[", [ expression,
 \end{lstlisting}
 
 \subsubsection{Type System and Expression Semantics}
-% Supported primitive types: Number (IEEE 754 float), Integer (int64_t), String, Boolean, Null.
-% Composite types: Array, Map<K, V>, and user-defined spec references.
-% Expression algebra: Arithmetic (+, -, *, /, %), Relational (<, <=, >, >=, ==, !=), Logical (&&, ||, !).
-% Domain-specific operators: Implication (->) for conditional invariants, Set membership (IN, NIN, NI).
+\label{sec:type_system}
+
 
 \subsection{Compiler Frontend and Intermediate Representation}
 \subsubsection{Lexical Analysis and Tokenization}
