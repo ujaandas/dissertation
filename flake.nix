@@ -45,6 +45,7 @@
             booktabs
 
             # Algorithms
+            listings
             algorithms
             algorithmicx
             algpseudocodex
@@ -125,7 +126,10 @@
         };
 
         devShells.default = pkgs.mkShell {
-          buildInputs = with pkgs; [ tex-fmt tex ];
+          buildInputs = with pkgs; [
+            tex-fmt
+            tex
+          ];
         };
       }
     );

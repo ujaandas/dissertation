@@ -6,6 +6,7 @@
 \usepackage{algorithmic}
 \usepackage{graphicx}
 \usepackage{textcomp}
+\usepackage{listings}
 \usepackage{xcolor}
 \usepackage{algorithm}
 \usepackage{algorithmic}
@@ -16,3 +17,36 @@
 \usepackage[english]{babel}
 \usepackage[autostyle, english = american]{csquotes}
 \MakeOuterQuote{"}
+
+\definecolor{ebnfKeyword}{RGB}{0, 51, 153}
+\definecolor{ebnfType}{RGB}{128, 0, 128}
+\definecolor{ebnfString}{RGB}{34, 139, 34}
+\definecolor{ebnfComment}{RGB}{115, 115, 115}
+
+\lstdefinelanguage{ebnf}{
+  keywords={spec, field, invariant, this, in, not, true, false, null},
+  keywordstyle=\bfseries\color{ebnfKeyword},
+  morekeywords=[2]{Number, Integer, String, Boolean, Array, Map},
+  keywordstyle=[2]\bfseries\color{ebnfType},
+  morekeywords=[3]{IDENTIFIER, NUMBER, STRING},
+  keywordstyle=[3]\color{gray},
+  morestring=[b]",
+  stringstyle=\color{ebnfString},
+  morecomment=[s]{(*}{*)},
+  commentstyle=\itshape\color{ebnfComment},
+  sensitive=true
+}
+
+\lstset{
+  language=ebnf,
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  breakatwhitespace=true,
+  columns=flexible,
+  keepspaces=true,
+  numbers=none,
+  frame=single,
+  rulecolor=\color{gray!30},
+  tabsize=2,
+  captionpos=b
+}

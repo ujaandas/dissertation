@@ -15,10 +15,107 @@ In any case, a core design paradigm in the resultant architecture is the separat
 The remainder of this chapter details each stage of this architecture in depth. Section~\ref{sec:dsl_grammar} defines the specification language and its underlying formal grammar. Section~\ref{sec:compiler_frontend} describes lexical analysis, syntactic parsing, and the two-pass semantic binder. Section~\ref{sec:dependency_analysis} explains static dependency extraction, graph construction, and execution scheduling via Kahn's algorithm. Section~\ref{sec:runtime_engine} details the C++ runtime engine, environment state evaluation, and deterministic value bypasses. Finally, Section~\ref{sec:bindings_and_orchestration} covers the \texttt{pybind11} native bindings, zero-copy logit manipulation, and the Python generation loop orchestration.
 
 \subsection{The Specification Language and Formal Grammar}
+\label{sec:dsl_grammar}
+
+To bridge the gap between unstructured autoregressive sampling and deterministic state validation, the system requires a specification language that is significantly more expressive than standard context-free schemas. While serialization standards such as JSON Schema or OpenAPI define valid structural typings, they lack executable semantics for cross-field mathematical invariants and conditional dependencies. Additionally, as the use of \texttt{invariants} dissuades post-hoc validation, the idea is that most business logic schema validation is performed in the inference loop, and thus must be easily or simply expressible by the language.
+
+As such, the \texttt{invariants} Domain-Specific Language (DSL) provides a declarative syntax for specifying types, intra-field boundary constraints, and global relational invariants across single- and multi-specification modules. The grammar is designed to be parsed unambiguously via deterministic top-down techniques, enabling the compiler frontend to statically extract data dependencies prior to inference.
+
 \subsubsection{Formal Grammar Definition}
-% Concrete EBNF grammar specifications (docs/lang_grammar/{expression,statements,types}.ebnf).
-% Production rules for specs, fields, invariants, refinement constraints, and terminating semicolons.
-% Scoping and qualification semantics: the `this` context keyword, dot-notation traversal, and explicit typing.
+\label{sec:grammar_def}
+
+The formal syntax of the \texttt{invariants} DSL is defined using Extended Backus-Naur Form (EBNF). Listing~\ref{lst:ebnf_grammar} outlines the top-level structural declarations and expression precedence hierarchy.
+
+\vfill \eject
+\begin{lstlisting}[caption={\texttt{invariants} Formal EBNF Grammar.}, label={lst:ebnf_grammar}]
+module        = { spec } ;
+
+spec          = "spec", IDENTIFIER, "{",
+                { spec_member }, "}" ;
+
+spec_member   = field 
+              | invariant ;
+
+field         = "field", IDENTIFIER, ":",
+                type, "{", 
+                { constraint }, "}" ;
+
+invariant     = "invariant", IDENTIFIER, "{",
+                { constraint }, "}" ;
+
+constraint    = expression, ";" ;
+
+type          = primary_type ;
+
+primary_type  = simple_type
+              | array_type
+              | map_type
+              | "(", type, ")" ;
+
+simple_type   = "Number"
+              | "Integer"
+              | "String"
+              | "Boolean"
+              | IDENTIFIER ;
+
+array_type    = "Array", "<", type, ">" ;
+
+map_type      = "Map", "<", type, ",",
+                type, ">" ;
+
+expression    = implication ;
+
+implication   = disjunction,
+                [ "->", implication ] ;
+
+disjunction   = conjunction,
+                { "||", conjunction } ;
+
+conjunction   = equality,
+                { "&&", equality } ;
+
+equality      = comparison,
+                { ( "==" | "!=" ), 
+                  comparison } ;
+
+comparison    = membership,
+                { ( ">" | ">=" | "<" | "<=" ),
+                  membership } ;
+
+membership    = term,
+                [ ( "in" | "not", "in" ), 
+                  term ] ;
+
+term          = factor,
+                { ( "+" | "-" ), factor } ;
+
+factor        = unary,
+                { ( "*" | "/" | "%" ), 
+                  unary } ;
+
+unary         = ( "!" | "-" ), unary
+              | postfix ;
+
+postfix       = primary, { postfix_op } ;
+
+postfix_op    = ".", IDENTIFIER
+              | "[", expression, "]" ;
+
+primary       = literal
+              | IDENTIFIER
+              | "this"
+              | list
+              | "(", expression, ")" ;
+
+literal       = NUMBER 
+              | STRING 
+              | "true" 
+              | "false" 
+              | "null" ;
+
+list          = "[", [ expression,
+                { ",", expression } ], "]" ;
+\end{lstlisting}
 
 \subsubsection{Type System and Expression Semantics}
 % Supported primitive types: Number (IEEE 754 float), Integer (int64_t), String, Boolean, Null.
