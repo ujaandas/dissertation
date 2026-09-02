@@ -225,10 +225,13 @@ By implementing the AST via \texttt{std::variant}, \texttt{invariants} resolves 
 This decoupling allows the frontend to implement modular inspection utilities---such as diagnostic serialization, structural formatting, and visual syntax tree printing---without polluting the pure syntactic representation of the DSL. Consequently, as the compilation pipeline progresses, subsequent analytical passes can safely traverse, inspect, and extract information from the AST without requiring intrusive modifications to the core data structures or incurring the overhead of heavy virtual dispatch.
 
 \subsection{Semantic Analysis and Symbol Resolution}
+\label{sec:semantic_analysis}
+
 \subsubsection{Lexical Scoping and Symbol Table Architecture}
-% File mapping: lang/src/binder/symbol_table.cpp, lang/src/resolver/symbol_table.cpp
-% Hierarchical symbol table design: Module scope vs. Spec scope.
-% Storing and querying spec definitions, field declarations, and invariant blocks.
+
+The symbol table acts as the authoritative registry for all declared entities within a specification module, bridging the gap between raw syntactic identifiers and their concrete execution semantics. Because \texttt{invariants} supports compositional schemas where fields can reference other user-defined specifications, the symbol table employs a strict two-tier hierarchical architecture to enforce lexical scoping.
+
+At the root level, the \texttt{SymbolTable} maintains a map of globally available specifications (\texttt{SpecSymbol}). Each specification subsequently encapsulates its own isolated map of internal field/invariant declarations (\texttt{FieldSymbol})\footnote{For the purposes of semantic analysis and symbol resolution, fields and invariant statements can be treated equally.}. This hierarchy guarantees that local field/invariant identifiers are safely scoped to their parent schema, preventing naming collisions across distinct components.
 
 \subsubsection{Two-Pass Semantic Binding}
 % File mapping: lang/src/binder/{binder.cpp, bound_expr.hpp, bound_stmt.hpp}
