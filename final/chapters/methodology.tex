@@ -8,7 +8,7 @@ In any case, a core design paradigm in the resultant architecture is the separat
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=0.85\linewidth]{figures/architectural_overview.png}
-    \caption{\textbf{System Architecture and Execution Flow.} The framework is divided into an Ahead-of-Time (AOT) static compilation phase—which parses the DSL, verifies types, and linearizes dependencies via topological sorting—and a Just-in-Time (JIT) dynamic execution phase, which performs in-loop logit filtering and deterministic value computation across the \texttt{pybind11} boundary.}
+    \caption{\textbf{System Architecture and Execution Flow.} The framework is divided into an Ahead-of-Time (AOT) static compilation phase---which parses the DSL, verifies types, and linearizes dependencies via topological sorting---and a Just-in-Time (JIT) dynamic execution phase, which performs in-loop logit filtering and deterministic value computation across the \texttt{pybind11} boundary.}
     \label{fig:arch_overview}
 \end{figure}
 
@@ -216,9 +216,13 @@ The AST is partitioned into three distinct domains, implemented via \texttt{std:
 
 To ensure memory safety and zero-overhead teardown without a garbage collector, the AST enforces strict tree ownership semantics. Every child node is wrapped in a \texttt{std::unique\_ptr}, guaranteeing that the destruction of the root \texttt{ModuleStmt} recursively and safely deallocates the entire execution graph.
 
-\subsubsection{AST Inspection via the Visitor Pattern}
-% File mapping: lang/src/ast/visitors/{printer.cpp, tree_printer.cpp}
-% Decoupling traversals from node declarations: Tree serialization, syntax formatting, and debugging utilities.
+\subsubsection{The Visitor Pattern}
+
+Compiler design famously contends with the "Expression Problem"---the architectural tension between adding new data types (AST nodes) versus adding new analytical operations. Traditional object-oriented ASTs require modifying every node class to support a new traversal pass, leading to heavily bloated data representations and tightly coupled codebases.
+
+By implementing the AST via \texttt{std::variant}, \texttt{invariants} resolves this tension using \texttt{std::visit}, effectively implementing a functional Visitor pattern. This architecture strictly decouples the underlying data representation from the algorithms operating upon it. Tree traversals are encapsulated as standalone visitor structs rather than virtual member functions dispersed across the AST nodes themselves.
+
+This decoupling allows the frontend to implement modular inspection utilities---such as diagnostic serialization, structural formatting, and visual syntax tree printing---without polluting the pure syntactic representation of the DSL. Consequently, as the compilation pipeline progresses, subsequent analytical passes can safely traverse, inspect, and extract information from the AST without requiring intrusive modifications to the core data structures or incurring the overhead of heavy virtual dispatch.
 
 \subsection{Semantic Analysis and Symbol Resolution}
 \subsubsection{Lexical Scoping and Symbol Table Architecture}
