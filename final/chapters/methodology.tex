@@ -317,20 +317,137 @@ After all fields have been bound, invariant declarations are processed in a sepa
 The binder also performs an early structural classification of constraints to identify candidates for deterministic computation. This classification is deliberately conservative because the binder does not determine whether a constraint can actually be executed deterministically---that validation occurs later during dependency analysis. Instead, it flags constraints whose structural syntax is compatible with a closed-form assignment. Specifically, if a constraint's root expression is a binary equality operation (\texttt{==}) where one operand explicitly targets a known field path (e.g., \texttt{this.x}) or the active generation context (\texttt{value}), the binder tags the resulting \texttt{BoundConstraint} with an \texttt{isDeterministicPossible} flag and records the target variable. This metadata is then passed to the downstream dependency analyzer to attempt directional edge construction.
 
 \subsection{Dependency Analysis and Execution Scheduling}
+\label{sec:dependency_analysis}
+
+Because the semantic binder resolves expressions into a context-sensitive state graph, variables cannot be evaluated in an arbitrary lexical order. If field \texttt{B} depends on the generated value of field \texttt{A}, the system must ensure that \texttt{A} is committed to the environment before the language model is allowed to sample tokens for \texttt{B}.
+
 \subsubsection{Static Dependency Extraction}
-% File mapping: lang/src/analysis/{dependency_extractor.cpp, dependency_analyzer.cpp}
-% Traversing bound ASTs to discover data-flow requirements between fields.
-% Classifying dependencies: Intra-spec dependencies (field-to-field) vs. Inter-spec cross-references (composite object access).
+
+To determine the required execution order, the compiler performs a static data-flow analysis over the bound Abstract Syntax Tree. During this traversal, structural metadata and static literals are filtered out, leaving nodes that represent dynamic field accesses.
+
+Rather than representing dependencies using physical pointers to AST nodes, the extractor maps nested schema hierarchies to globally unique, flattened string identifiers. For example, a nested access can be represented as the path \texttt{network.cluster.ip\_address}. This representation allows dependencies on nested fields to be handled using the same string-based lookup mechanism as top-level fields, avoiding additional hierarchical traversal or scope resolution during dependency analysis.
 
 \subsubsection{Directed Acyclic Graph (DAG) Construction and Cycle Detection}
-% File mapping: lang/src/analysis/{dependency_graph.cpp, dependency_graph.hpp}
-% Modeling the fields of a schema as vertices and directional data requirements as directed edges ($u \to v$).
-% Detecting circular dependencies at compile time via Depth-First Search (DFS) back-edge analysis.
+
+The extracted dependencies are represented as a directed graph $G = (V, E)$, stored in memory as an adjacency list indexed by the string identifiers. Each vertex $v \in V$ represents a unique field path, and each directed edge $(u, v) \in E$ indicates that field $u$ must be resolved before field $v$ can be evaluated.
+
+Under the model described above, dependencies must form a Directed Acyclic Graph (DAG). A cyclic dependency, such as field $A$ depending on $B$ while $B$ also depends on $A$, cannot be evaluated because neither field can be resolved before the other.
+
+\begin{proof}
+Let $G = (V, E)$ represent the execution graph, and let $t(v)$ denote the time at which generation of field $v$ concludes.
+
+For every edge $(u, v) \in E$, field $v$ requires the complete value of $u$. Therefore, $u$ must be generated before $v$, giving
+
+\begin{equation}
+t(u) < t(v).
+\end{equation}
+
+Assume that $G$ contains a cycle. For the simplest case, consider two fields with dependencies $(u, v)$ and $(v, u)$. These dependencies imply
+
+\begin{equation}
+t(u) < t(v)
+\end{equation}
+
+and
+
+\begin{equation}
+t(v) < t(u).
+\end{equation}
+
+These inequalities cannot both hold, so the two fields cannot be assigned a valid execution order. The same argument extends to cycles containing more than two fields.
+\end{proof}
+
+The system therefore requires dependencies to be acyclic. Supporting cyclic dependencies would require a different execution model, such as an external constraint solver capable of jointly solving the dependent fields. This would add complexity and potentially require iterative or backtracking evaluation, which is outside the scope of this work\footnote{This is further explored in the Evaluation~\ref{eval:solver}.}.
 
 \subsubsection{Topological Sequencing via Kahn's Algorithm}
-% Implementation of Kahn's Algorithm: Indegree array initialization, zero-indegree queue processing, and monotonic sequence extraction.
-% Resolving out-of-order schema declarations into a strictly ordered runtime execution schedule.
-% Ensuring independent parameters precede downstream composite constraints.
+Once the graph is verified as a valid DAG, the compiler linearizes it into a strict execution schedule. This is achieved using Kahn's Algorithm for topological sorting.
+
+The procedure initializes an in-degree map for all string vertices. Vertices with an in-degree of zero—representing independent fields with no prerequisites—are pushed into an active evaluation queue. As each field is appended to the final execution sequence, its outgoing edges are conceptually removed, decrementing the in-degree of its dependent neighbors. When a neighbor's in-degree reaches zero, it becomes eligible for generation. 
+
+The output of this topological sort is a flat, strictly ordered sequence of field identifiers. This array serves as the definitive execution schedule passed to the orchestration loop, guaranteeing that regardless of the lexical order in which fields were declared in the source specification, all prerequisite parameters are mathematically resolved before downstream constraints attempt to query them.
+
+\subsubsection{Edge Directionality and Constraint Attachment}
+
+The topological ordering determines the order in which fields are generated, but constraints must also be associated with points in this ordering at which they can be evaluated. The dependency analysis distinguishes between constraints that can determine a field's value and constraints that only validate values that have already been generated. The overall dependency analysis and scheduling procedure is summarised in Algorithm~\ref{alg:dependency_analysis}.
+
+\paragraph{Selective Edge Construction}
+Not all constraints introduce dependencies between fields. A passive validation such as $A < B$ requires both $A$ and $B$ to be available before the predicate can be evaluated, but it does not impose an ordering between them. Such constraints therefore do not contribute edges to the dependency graph.
+
+During semantic binding, constraints are also marked when deterministic assignment is possible. For a constraint such as $A = B + 5$, the compiler identifies $A$ as a target that can be computed directly from its prerequisites. The dependency analysis therefore adds directed edges from the referenced fields to the target field. This ensures that the prerequisites are generated before the target is evaluated.
+
+Fields that can be assigned deterministically do not require language model generation. Instead, their values can be computed from the already-resolved prerequisites at runtime. This avoids an additional autoregressive generation step for the target field, reducing both generation time and the number of model evaluations required.
+
+\paragraph{Constraint Scheduling}
+After the dependency graph has been topologically ordered, each constraint is associated with a point in the resulting execution sequence. A deterministic assignment is associated with its target field, since the target can be computed once its prerequisites have been generated.
+
+For passive validations, the compiler identifies the fields required to evaluate the constraint and determines which of these occurs latest in the execution order. The constraint is then attached to that field. This ensures that the validation is evaluated once all of its required values are available, without imposing an otherwise unnecessary ordering constraint on those fields.
+
+As a result, each constraint is evaluated at the earliest point in the execution sequence at which all of its required values are available. If the validation fails, generation can be stopped before subsequent fields are evaluated.
+
+\begin{algorithm}[t]
+\small
+\caption{Dependency Analysis and Execution Scheduling}
+\label{alg:dependency_analysis}
+\begin{algorithmic}[1]
+
+\State \textbf{Input:} Bound specification $S_{\text{Bound}}$
+\State \textbf{Output:} Execution schedule $E_{\text{Schedule}}$
+
+\State $V \gets \Call{ExtractFields}{S_{\text{Bound}}}$
+\State $C \gets \Call{ExtractConstraints}{S_{\text{Bound}}}$
+\State $G \gets (V, \emptyset)$
+
+\Statex
+\State \emph{// Construct dependency edges}
+\For{\textbf{each} constraint $c \in C$}
+    \If{$c.\text{isDeterministicPossible}$}
+        \State $T \gets \Call{DetermineTarget}{c}$
+        \State $D \gets \Call{ExtractDependencies}{c}$
+        \For{\textbf{each} $d \in D$}
+            \If{$d \neq T$}
+                \State \Call{AddEdge}{$G, d, T$}
+            \EndIf
+        \EndFor
+    \EndIf
+\EndFor
+
+\Statex
+\State \emph{// Topologically order fields using Kahn's algorithm}
+\State $Q \gets \Call{InitialZeroIndegreeVertices}{G}$
+\State $O \gets [\ ]$
+
+\While{$Q$ is not empty}
+    \State $v \gets \Call{Pop}{Q}$
+    \State \Call{Append}{$O, v$}
+    \For{\textbf{each} $u$ adjacent to $v$}
+        \State \Call{DecrementIndegree}{$u$}
+        \If{$\Call{Indegree}{u} = 0$}
+            \State \Call{Push}{$Q, u$}
+        \EndIf
+    \EndFor
+\EndWhile
+
+\If{$|O| \neq |V|$}
+    \State \textbf{report} cyclic dependency
+\EndIf
+
+\Statex
+\State \emph{// Attach constraints to the execution schedule}
+\For{\textbf{each} constraint $c \in C$}
+    \If{$c.\text{isDeterministicPossible}$}
+        \State $T \gets \Call{DetermineTarget}{c}$
+        \State \Call{AttachConstraint}{$E_{\text{Schedule}}, T, c$}
+    \Else
+        \State $D \gets \Call{ExtractDependencies}{c}$
+        \State $v \gets \Call{LatestField}{D, O}$
+        \State \Call{AttachConstraint}{$E_{\text{Schedule}}, v, c$}
+    \EndIf
+\EndFor
+
+\State \Return $E_{\text{Schedule}}$
+
+\end{algorithmic}
+\end{algorithm}
 
 \subsection{The Runtime Engine and Constraint Verification}
 \subsubsection{Environment State and Symbol Resolution}
