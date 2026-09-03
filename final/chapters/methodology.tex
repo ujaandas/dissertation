@@ -174,11 +174,32 @@ Expressions in \texttt{invariants} are pure, side-effect-free predicates. During
 \label{tab:operator_precedence}
 \end{table}
 
-
 Field references are explicitly qualified using the reserved \texttt{this} keyword, establishing the current specification as the evaluation context (e.g., \texttt{this.unit\_price}). Nested properties are traversed using left-to-right dot notation.
 
 A critical feature of this algebra is the logical implication operator (\texttt{->}). Semantically equivalent to $\neg P \lor Q$, this operator enables declarative conditional bounds without procedural branching. For example, \texttt{this.tier == "Enterprise" -> this.storage >= 1000;} evaluates to true if the tier is standard, but enforces a strict mathematical lower bound the moment the generated value establishes that the enterprise condition holds. Because implication is right-associative ($A \rightarrow B \rightarrow C \equiv A \rightarrow (B \rightarrow C)$), complex conditional cascades can be chained within a single invariant block.
 
+\subsection{Formal Expressivity}
+\label{sec:formal_expressivity}
+
+A core design principle of the \texttt{invariants} architecture is that syntax and semantics have fundamentally different information requirements. Grammar-based structured generation based on context-free grammars (CFGs) is highly effective at enforcing the structural shape of a JSON object, but a CFG alone cannot enforce arbitrary cross-field dependencies.
+
+Consider an \texttt{invariants} specification containing the cross-field arithmetic relationship \texttt{this.T == this.P * this.Q}. A context-free grammar can enforce that \texttt{P}, \texttt{Q}, and \texttt{T} exist and are formatted as integers, but it cannot enforce the mathematical relationship between their values.
+
+To see why, restrict these fields to unary integers (sequences consisting entirely of the digit \texttt{1}). The valid outputs then have the form:
+\begin{equation}
+    \texttt{\{"P": }1^i\texttt{, "Q": }1^j\texttt{, "T": }1^{i \cdot j}\texttt{\}} \quad \text{where } i, j \ge 1
+\end{equation}
+
+If we strip away the fixed JSON syntax and distinguish the three fields by relabeling their digits as $a$, $b$, and $c$, the underlying language is:
+\begin{equation}
+    \{a^i b^j c^{i \cdot j} \mid i, j \ge 1\}
+\end{equation}
+
+This is not a context-free language (a formal proof is provided in Appendix~\ref{app:formal_proof}). Therefore, no context-free grammar alone can characterize the valid outputs of this specification.
+
+The practical consequence is that validating a value in \texttt{T} requires information about values previously generated for \texttt{P} and \texttt{Q}. The grammar's local syntactic state does not contain this semantic information.
+
+The \texttt{invariants} architecture therefore maintains semantic state alongside the grammar state. The compiler analyzes dependencies and binds variables before execution (Section~\ref{sec:semantic_analysis} and \ref{sec:dependency_analysis}), while the runtime retains the generated values required to evaluate constraints dynamically (Section~\ref{sec:runtime_engine}).
 
 \subsection{Compiler Frontend and Intermediate Representation}
 \label{sec:compiler_frontend}

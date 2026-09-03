@@ -1,136 +1,44 @@
-\subsection{Parser Grammar}
+\section{Formal Proof of Non-Context-Freeness}
+\label{app:formal_proof}
 
-\subsubsection{Expressions}
+This appendix formalizes the argument in Section~\ref{sec:formal_expressivity} that a context-free grammar alone cannot express cross-field multiplication constraints.
 
-\begin{verbatim}
+\begin{theorem}
+Let $S$ be an \texttt{invariants} specification containing the constraint \texttt{this.T == this.P * this.Q}, where $P$, $Q$, and $T$ are positive integers. The language $L_S$ of valid serialized JSON outputs conforming to $S$ is not context-free.
+\end{theorem}
 
-expression
-    = implication;
+\begin{proof}
+Suppose, for contradiction, that $L_S$ is context-free. 
 
-implication
-    = disjunction, [ "->", implication ];
+Restrict $L_S$ to the regular language $R$ of JSON objects in which $P$, $Q$, and $T$ are unary integers:
+\begin{equation}
+    R = \texttt{\{"P": }1^+\texttt{, "Q": }1^+\texttt{, "T": }1^+\texttt{\}}
+\end{equation}
 
-disjunction
-    = conjunction, { "||", conjunction };
+Because context-free languages are closed under intersection with regular languages, $L' = L_S \cap R$ would be context-free. The invariant requires $k = i \cdot j$, so $L'$ consists exactly of strings encoding:
+\begin{equation}
+    \texttt{\{"P": }1^i\texttt{, "Q": }1^j\texttt{, "T": }1^{i \cdot j}\texttt{\}} \quad \text{where } i, j \ge 1
+\end{equation}
 
-conjunction
-    = equality, { "&&", equality };
+To isolate the underlying dependency, we introduce an auxiliary alphabet $\Gamma = \{a, b, c\}$ and a homomorphism $g$ mapping $a, b, c \mapsto \texttt{1}$, while mapping all JSON delimiters to themselves. Intersecting the inverse of this homomorphism $g^{-1}(L')$ with the regular language structurally positioning the auxiliary characters yields $K$:
+\begin{equation}
+    K = \texttt{\{"P": }a^i\texttt{, "Q": }b^j\texttt{, "T": }c^{i \cdot j}\texttt{\}} \quad \text{where } i, j \ge 1
+\end{equation}
 
-equality
-    = comparison, { ( "=="
-    | "!=" ), comparison };
+Since CFLs are closed under inverse homomorphism and regular intersection, $K$ would be context-free. Applying a standard erasing homomorphism to strip the fixed JSON syntax gives the language:
+\begin{equation}
+    \{a^i b^j c^{i \cdot j} \mid i, j \ge 1\}
+\end{equation}
 
-comparison
-    = membership, { ( ">"
-    | ">="
-    | "<"
-    | "<=" ), membership };
+This language is not context-free. Consider the string $s = a^p b^p c^{p^2}$, where $p$ is the pumping length. Any pumping decomposition $s = uvxyz$ satisfying $|vxy| \le p$ can involve at most two of the three symbol blocks.
 
-membership
-    = term, [ ( "in"
-    | "not", "in" ), term ];
+If $vxy$ contains no $c$'s, pumping changes the number of $a$'s and/or $b$'s while leaving the number of $c$'s unchanged, so the relation $k = i \cdot j$ is violated.
 
-term
-    = factor, { ( "+"
-    | "-" ), factor };
+If $vxy$ contains $c$'s, it cannot also contain $a$'s. Let $k_b$ and $k_c$ denote the numbers of $b$'s and $c$'s added when pumping once. Preserving the invariant would require:
+\begin{equation}
+    p(p + k_b) = p^2 + k_c
+\end{equation}
+and therefore $k_c = p \cdot k_b$. If $k_b = 0$, then $k_c = 0$, contradicting $|vy| > 0$. If $k_b \ge 1$, then $k_c \ge p$, requiring at least $p + 1$ symbols in $vxy$, contradicting $|vxy| \le p$.
 
-factor
-    = unary, { ( "*"
-    | "/"
-    | "%" ), unary };
-
-unary
-    = ( "!"
-    | "-" ), unary
-    | postfix;
-
-postfix
-    = primary, { postfix_op };
-
-postfix_op
-    = ".", IDENTIFIER
-    | "[", expression, "]";
-
-primary
-    = literal
-    | IDENTIFIER
-    | "this"
-    | list
-    | "(", expression, ")";
-
-literal
-    = NUMBER
-    | STRING
-    | "true"
-    | "false"
-    | "null";
-
-list
-    = "[", [ expression, { ",", expression } ], "]";
-
-\end{verbatim}
-
-\subsubsection{Statements}
-
-\begin{verbatim}
-
-module
-    = { spec };
-
-spec
-    = "spec", IDENTIFIER, 
-    "{", { spec_member }, "}";
-
-spec_member
-    = field
-    | invariant;
-
-field
-    = "field", IDENTIFIER, ":", type, 
-    "{", { constraint }, "}";
-
-invariant
-    = "invariant", IDENTIFIER, 
-    "{", { constraint }, "}";
-
-constraint
-    = expression, ";";
-
-\end{verbatim}
-
-\subsubsection{Types}
-
-\begin{verbatim}
-
-(* Define possible types for checks *)
-(* type
-    = union_type;
-
-union_type
-    = intersection_type, { "|", intersection_type };
-
-intersection_type
-    = primary_type, { "&", primary_type }; *)
-type
-    = primary_type;
-
-primary_type
-    = simple_type
-    | array_type
-    | map_type
-    | "(", type, ")";
-
-simple_type
-    = "Number"
-    | "Integer"
-    | "String"
-    | "Boolean"
-    | IDENTIFIER;
-
-array_type
-    = "Array", "<", type, ">";
-
-map_type
-    = "Map", "<", type, ",", type, ">";
-
-\end{verbatim}
+Thus the language is not context-free, contradicting the assumption that $L_S$ is context-free. \hfill
+\end{proof}
