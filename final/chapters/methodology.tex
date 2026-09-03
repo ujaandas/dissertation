@@ -325,24 +325,22 @@ Because the semantic binder resolves expressions into a context-sensitive state 
 
 To determine the required execution order, the compiler performs a static data-flow analysis over the bound Abstract Syntax Tree. During this traversal, structural metadata and static literals are filtered out, leaving nodes that represent dynamic field accesses.
 
-Rather than representing dependencies using physical pointers to AST nodes, the extractor maps nested schema hierarchies to globally unique, flattened string identifiers. For example, a nested access can be represented as the path \texttt{network.cluster.ip\_address}. This representation allows dependencies on nested fields to be handled using the same string-based lookup mechanism as top-level fields, avoiding additional hierarchical traversal or scope resolution during dependency analysis.
+Rather than representing dependencies using physical pointers to AST nodes, the extractor maps nested schema hierarchies to globally unique, flattened string identifiers. For example, a nested access can be represented as the path \texttt{network.cluster.ip\_address}. This allows dependencies on nested fields to be handled using the same string-based lookup mechanism as top-level fields, without additional hierarchical traversal or scope resolution during dependency analysis.
 
 \subsubsection{Directed Acyclic Graph (DAG) Construction and Cycle Detection}
 
-The extracted dependencies are represented as a directed graph $G = (V, E)$, stored in memory as an adjacency list indexed by the string identifiers. Each vertex $v \in V$ represents a unique field path, and each directed edge $(u, v) \in E$ indicates that field $u$ must be resolved before field $v$ can be evaluated.
+The extracted dependencies are represented as a directed graph $G = (V, E)$. Each vertex $v \in V$ represents a unique field path, and each directed edge $(u, v) \in E$ indicates that field $u$ must be resolved before field $v$ can be evaluated.
 
-Under the model described above, dependencies must form a Directed Acyclic Graph (DAG). A cyclic dependency, such as field $A$ depending on $B$ while $B$ also depends on $A$, cannot be evaluated because neither field can be resolved before the other.
+Under the execution model described above, the dependency graph must be acyclic. A cyclic dependency, such as field $A$ depending on $B$ while $B$ also depends on $A$, cannot be evaluated because neither field can be resolved before the other.
 
 \begin{proof}
-Let $G = (V, E)$ represent the execution graph, and let $t(v)$ denote the time at which generation of field $v$ concludes.
-
-For every edge $(u, v) \in E$, field $v$ requires the complete value of $u$. Therefore, $u$ must be generated before $v$, giving
+Let $G = (V, E)$ represent the execution graph, and let $t(v)$ denote the time at which generation of field $v$ concludes. For every edge $(u, v) \in E$, field $v$ requires the complete value of $u$. Therefore,
 
 \begin{equation}
 t(u) < t(v).
 \end{equation}
 
-Assume that $G$ contains a cycle. For the simplest case, consider two fields with dependencies $(u, v)$ and $(v, u)$. These dependencies imply
+Assume that $G$ contains a cycle. For a two-field cycle with edges $(u, v)$ and $(v, u)$, we require both
 
 \begin{equation}
 t(u) < t(v)
@@ -354,35 +352,38 @@ and
 t(v) < t(u).
 \end{equation}
 
-These inequalities cannot both hold, so the two fields cannot be assigned a valid execution order. The same argument extends to cycles containing more than two fields.
+These inequalities cannot both hold, so the cycle has no valid execution order. The same argument applies to cycles containing more than two fields.
 \end{proof}
 
-The system therefore requires dependencies to be acyclic. Supporting cyclic dependencies would require a different execution model, such as an external constraint solver capable of jointly solving the dependent fields. This would add complexity and potentially require iterative or backtracking evaluation, which is outside the scope of this work\footnote{This is further explored in the Evaluation~\ref{eval:solver}.}.
+The compiler detects cycles during the topological sorting step. If the resulting ordering contains fewer vertices than the graph, then at least one cycle is present and the specification is rejected. Supporting cyclic dependencies would require a different execution model, such as an external constraint solver capable of jointly solving the dependent fields. This would add complexity and potentially require iterative or backtracking evaluation, which is outside the scope of this work\footnote{This is further explored in the Evaluation~\ref{eval:solver}.}
 
 \subsubsection{Topological Sequencing via Kahn's Algorithm}
-Once the graph is verified as a valid DAG, the compiler linearizes it into a strict execution schedule. This is achieved using Kahn's Algorithm for topological sorting.
 
-The procedure initializes an in-degree map for all string vertices. Vertices with an in-degree of zero—representing independent fields with no prerequisites—are pushed into an active evaluation queue. As each field is appended to the final execution sequence, its outgoing edges are conceptually removed, decrementing the in-degree of its dependent neighbors. When a neighbor's in-degree reaches zero, it becomes eligible for generation. 
+Once the dependency graph has been constructed, the compiler uses Kahn's algorithm to produce a topological ordering of the fields. The algorithm initializes the in-degree of each vertex and places vertices with zero in-degree into a queue. These vertices have no unresolved prerequisites and can therefore be evaluated immediately.
 
-The output of this topological sort is a flat, strictly ordered sequence of field identifiers. This array serves as the definitive execution schedule passed to the orchestration loop, guaranteeing that regardless of the lexical order in which fields were declared in the source specification, all prerequisite parameters are mathematically resolved before downstream constraints attempt to query them.
+When a field is removed from the queue, the in-degree of each dependent field is decremented. A dependent field becomes eligible for evaluation when its in-degree reaches zero. The resulting ordering contains all fields such that every prerequisite appears before the field that depends on it.
+
+If not all vertices can be added to the ordering, the graph contains a cycle and the specification is rejected. The resulting topological ordering is used as the execution schedule, independently of the lexical order of fields in the source specification.
 
 \subsubsection{Edge Directionality and Constraint Attachment}
 
-The topological ordering determines the order in which fields are generated, but constraints must also be associated with points in this ordering at which they can be evaluated. The dependency analysis distinguishes between constraints that can determine a field's value and constraints that only validate values that have already been generated. The overall dependency analysis and scheduling procedure is summarised in Algorithm~\ref{alg:dependency_analysis}.
+The topological ordering determines when fields can be evaluated, but constraints must also be associated with points in this ordering at which their required values are available. The dependency analysis distinguishes between constraints that can determine a field's value and constraints that only validate values that have already been generated. The overall dependency analysis and scheduling procedure is summarised in Algorithm~\ref{alg:dependency_analysis}.
 
 \paragraph{Selective Edge Construction}
+
 Not all constraints introduce dependencies between fields. A passive validation such as $A < B$ requires both $A$ and $B$ to be available before the predicate can be evaluated, but it does not impose an ordering between them. Such constraints therefore do not contribute edges to the dependency graph.
 
-During semantic binding, constraints are also marked when deterministic assignment is possible. For a constraint such as $A = B + 5$, the compiler identifies $A$ as a target that can be computed directly from its prerequisites. The dependency analysis therefore adds directed edges from the referenced fields to the target field. This ensures that the prerequisites are generated before the target is evaluated.
+During semantic binding, constraints are marked when deterministic assignment is possible. For a constraint such as $A = B + 5$, the compiler identifies $A$ as a target that can be computed from its prerequisites. The dependency analysis therefore adds directed edges from the referenced fields to the target field. This ensures that the prerequisites are generated before the target is evaluated.
 
-Fields that can be assigned deterministically do not require language model generation. Instead, their values can be computed from the already-resolved prerequisites at runtime. This avoids an additional autoregressive generation step for the target field, reducing both generation time and the number of model evaluations required.
+Fields that can be assigned deterministically do not require language model generation. Their values can instead be computed from the already-resolved prerequisites. This avoids an additional autoregressive generation step for the target field, reducing both generation time and the number of model evaluations required.
 
 \paragraph{Constraint Scheduling}
+
 After the dependency graph has been topologically ordered, each constraint is associated with a point in the resulting execution sequence. A deterministic assignment is associated with its target field, since the target can be computed once its prerequisites have been generated.
 
-For passive validations, the compiler identifies the fields required to evaluate the constraint and determines which of these occurs latest in the execution order. The constraint is then attached to that field. This ensures that the validation is evaluated once all of its required values are available, without imposing an otherwise unnecessary ordering constraint on those fields.
+For passive validations, the compiler identifies the fields required to evaluate the constraint and determines which of these occurs latest in the execution order. The constraint is then attached to that field. This ensures that the validation is evaluated once all of its required values are available, without imposing an ordering between those fields.
 
-As a result, each constraint is evaluated at the earliest point in the execution sequence at which all of its required values are available. If the validation fails, generation can be stopped before subsequent fields are evaluated.
+Each constraint can therefore be evaluated at the earliest point in the execution sequence at which all of its required values are available. If the validation fails, generation can be stopped before subsequent fields are evaluated.
 
 \begin{algorithm}[t]
 \small
