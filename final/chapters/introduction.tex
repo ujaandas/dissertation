@@ -31,10 +31,10 @@ To bridge the gap between syntactic grammar enforcement and true semantic reliab
 Eliminate the high-latency penalty of post-hoc validation by embedding complex business logic, cross-field dependencies, and mathematical invariants directly into the autoregressive generation loop, ensuring that outputs satisfy semantic constraints by construction rather than through costly validation and retry mechanisms.
 
 \item \textbf{Compute values that don't need to be generated:}
-Move beyond mere constraint checking by enabling the runtime to automatically compute and solve mathematically constrained variables, removing the GPU token-generation burden for provably predictable fields---"stealing" generation away from the LLM when a value is provably computable from existing fields or elements.
+Move beyond mere constraint checking by enabling the runtime to automatically automatically compute mathematically constrained variables when their values can be determined from already-resolved fields, removing the GPU token-generation burden for provably predictable fields---"stealing" generation away from the LLM when a value is provably computable from existing fields or elements.
 
 \item \textbf{Specify those relationships through an expressive schema:}
 Provide a high-level, declarative specification interface capable of expressing deep, multi-type hierarchical relationships and CSIs that existing grammar-based frameworks cannot naturally represent---embedding business logic directly in the schema and enforcing it using the aforementioned in-loop mechanisms.
 \end{enumerate}
 
-On a broader note, we also aim to contribute to the wider discourse on neuro-symbolic integration. By demonstrating how declarative specifications can be compiled into active runtime barriers within the inference loop, we hope to encourage a shift in how state-of-the-art approaches address reliability---moving away from post-hoc error correction and toward systems where probabilistic models are bounded by deterministic logic from the ground up.
+On a broader note, we also aim to contribute to the wider discourse on neuro-symbolic integration. By demonstrating how declarative specifications can be compiled into deterministic checks and computations within the inference loop, we hope to encourage a shift in how state-of-the-art approaches address reliability---moving away from post-hoc error correction and toward systems where probabilistic models are constrained by deterministic logic.
