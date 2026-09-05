@@ -225,44 +225,17 @@ The \texttt{invariants} architecture therefore maintains semantic state alongsid
 
 \subsubsection{Lexical Analysis and Tokenization}
 
-The first phase of the \texttt{invariants} AOT compiler is lexical analysis, which translates the raw DSL specification into a sequence of typed tokens. The scanner processes the source text sequentially and groups characters into the lexical primitives defined by the language grammar.
-
-Each token records its type, source lexeme, and line number. This information is retained for subsequent parsing and compiler diagnostics.
-
-The scanner performs three main tasks:
-
-\begin{itemize}
-  \item \textbf{Literal Values:}
-  Literal tokens carry their corresponding typed values, including integers, floating-point values, strings, booleans, and \texttt{null}. This allows literal values to be represented explicitly during subsequent compilation stages.
-
-  \item \textbf{Operator Recognition:}
-  Operators are recognized using bounded lookahead to distinguish single-character operators such as \texttt{<} and \texttt{=} from compound operators such as \texttt{<=} and \texttt{==}. The same mechanism distinguishes the subtraction operator \texttt{-} from the implication operator \texttt{->}.
-
-  \item \textbf{Numeric Literals and Comments:}
-  Numeric sequences are scanned using lookahead to determine whether they represent integers or floating-point values. Whitespace and inline comments beginning with \texttt{//} are skipped during scanning.
-\end{itemize}
+The \texttt{invariants} AOT compiler begins by scanning the raw DSL source into a sequence of typed tokens, each recording its type, lexeme, and line number for diagnostics. The one scanning decision worth noting is the disambiguation of compound operators from their single-character prefixes using single-token lookahead: \texttt{-} is only reduced to \texttt{MINUS} once the scanner confirms the following character is not \texttt{>}, otherwise it is emitted as \texttt{ARROW}. This is what allows subtraction and the implication operator introduced in Section~\ref{sec:type_system} to share a leading character without ambiguity.
 
 \subsubsection{Syntactic Parsing and AST Construction}
 
-The resulting token stream is processed by a hand-written recursive descent parser. Each parser function corresponds to a syntactic construct in the DSL grammar, allowing the parser to follow the structure of the language directly.
+The resulting token stream is processed by a hand-written recursive descent parser, in which expression precedence is implemented directly through the parser's call hierarchy rather than through a separate precedence table: lower-precedence parsing functions invoke higher-precedence functions before consuming their own operators. For example, \texttt{implication()} delegates to \texttt{disjunction()}, which in turn delegates down through the arithmetic and postfix levels. This produces an AST in which higher-precedence operations are always nested within lower-precedence expressions, and means the function call graph in Listing~\ref{lst:ebnf_grammar} \emph{is} the operator precedence table in Table~\ref{tab:operator_precedence}, rather than a second, independently-maintained representation of it.
 
-Expression precedence is implemented through the parser's call hierarchy. Lower-precedence parsing functions invoke higher-precedence functions before consuming their own operators. For example, \texttt{implication()} delegates to \texttt{disjunction()}, which in turn delegates to the functions responsible for arithmetic expressions. This produces an AST in which higher-precedence operations are nested within lower-precedence expressions.
-
-The AST is divided into three categories:
-
-\begin{itemize}
-    \item \textbf{Statements (\texttt{Stmt}):} Represent the structural elements of the DSL, including \texttt{ModuleStmt}, \texttt{SpecStmt}, \texttt{FieldStmt}, and \texttt{InvariantStmt}.
-    \item \textbf{Expressions (\texttt{Expr}):} Represent evaluable expressions, including \texttt{BinaryExpr}, \texttt{PostfixExpr}, \texttt{IdentifierExpr}, and \texttt{LiteralExpr}.
-    \item \textbf{Types (\texttt{Type}):} Represent field types, including primitive types and composite \texttt{ArrayType} and \texttt{MapType} definitions.
-\end{itemize}
-
-The AST maintains explicit ownership of its child nodes, so that the lifetime of each node is tied to the tree containing it. This provides a well-defined ownership structure for the subsequent compilation passes.
+The resulting AST separates statement, expression, and type nodes, mirroring the grammar's own division in Section~\ref{sec:grammar_def}.
 
 \subsubsection{The Visitor Pattern}
 
-The AST uses the Visitor pattern to separate its data representation from the operations performed on it. Rather than placing traversal logic within individual AST node definitions, compiler operations are implemented as separate visitors over the tree.
-
-This allows multiple compiler passes and utilities to operate on the same AST representation without modifying the underlying node definitions. For example, serialization, structural formatting, and syntax tree visualization can be implemented as separate visitors. The same mechanism is subsequently used by semantic analysis and dependency extraction to inspect and process AST nodes.
+Rather than placing traversal logic inside the AST node definitions themselves, compiler operations over the tree are implemented as separate visitors, so that new passes can be added without modifying the node types they operate on. In \texttt{invariants}, this is not merely a structural convenience: serialization, structural formatting, and syntax tree visualization are all implemented as independent visitors over the same AST, and the semantic binder and dependency extractor described in the remainder of this chapter reuse the identical mechanism to inspect and lower AST nodes.
 
 \subsection{Semantic Analysis and Symbol Resolution}
 \label{sec:semantic_analysis}
