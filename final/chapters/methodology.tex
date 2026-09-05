@@ -498,6 +498,43 @@ Each constraint can therefore be evaluated at the earliest point in the executio
 \end{algorithmic}
 \end{algorithm}
 
+Figure~\ref{fig:aot_trace} traces this whole chapter's worth of machinery through the \texttt{this.T == this.P * this.Q} example already used in Section~\ref{sec:formal_expressivity}: the constraint is bound and flagged as a deterministic assignment on \texttt{T}, dependency extraction turns that into two edges pointing at \texttt{T}, and Kahn's algorithm places \texttt{T} after both of its prerequisites in the schedule handed to the runtime.
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    node distance=6mm and 8mm,
+    stepbox/.style={draw, rectangle, rounded corners=1pt, minimum width=50mm, minimum height=8mm, align=center, font=\scriptsize, fill=white},
+    gnode/.style={draw, circle, minimum size=7mm, font=\small, fill=white},
+    arr/.style={-{Latex[length=2mm, width=1.5mm]}, thick},
+  ]
+
+  \node[stepbox] (src) {\texttt{field T: Integer \{}\\\texttt{\ \ value == this.P * this.Q;}\\\texttt{\}}};
+  \node[stepbox, below=of src] (pass1) {Pass 1: register signatures for \texttt{P}, \texttt{Q}, \texttt{T}};
+  \node[stepbox, below=of pass1] (pass2) {Pass 2: bind the constraint on \texttt{T}; mark it deterministically assignable};
+  \node[stepbox, below=of pass2] (topo) {Topological order: \texttt{P}, \texttt{Q}, then \texttt{T}};
+  \node[stepbox, below=of topo] (sched) {Schedule: sample \texttt{P} and \texttt{Q}; compute \texttt{T = P*Q} directly};
+
+  \draw[arr] (src) -- (pass1);
+  \draw[arr] (pass1) -- (pass2);
+  \draw[arr] (pass2) -- (topo);
+  \draw[arr] (topo) -- (sched);
+
+  \node[font=\scriptsize\itshape, right=18mm of pass2, yshift=11mm] (glabel) {dependency graph extracted:};
+  \node[gnode, below=4mm of glabel, xshift=-9mm] (gP) {P};
+  \node[gnode, right=9mm of gP] (gQ) {Q};
+  \node[gnode] (gT) at ($(gP)!0.5!(gQ)+(0,-11mm)$) {T};
+  \draw[arr] (gP) -- (gT);
+  \draw[arr] (gQ) -- (gT);
+  \node[draw, dashed, fit=(glabel)(gP)(gQ)(gT), inner sep=3mm] {};
+
+\end{tikzpicture}%
+}
+\caption{\textbf{The AOT pipeline traced on a single example.} The two-pass binder (Sections~\ref{sec:semantic_binding}) flags the constraint on \texttt{T} as deterministically assignable; dependency analysis (Section~\ref{sec:dependency_analysis}) turns this into the small dependency graph shown, and Kahn's algorithm linearises it into the schedule the runtime executes.}
+\label{fig:aot_trace}
+\end{figure}
+
 \subsection{The Runtime Engine and Constraint Verification}
 \label{sec:runtime_engine}
 
@@ -526,6 +563,35 @@ The computed value is written into the same running record as values sampled fro
 Set-membership and equality constraints admit the prefix-compatibility treatment described above because a partial string is either a valid prefix of some allowed value or it is not. Numeric range constraints, such as an upper bound on a field's value, do not admit the same treatment: a numeral prefix such as \texttt{16} is compatible with a wide range of eventual values, some of which may satisfy the constraint and some of which may not. Treating this the same way as a string --- permitting the prefix and deferring the actual check until the number closes --- would defer the check past the point where it is useful, since, by the no-backtracking argument already made in Section~\ref{sec:dependency_analysis}, a value that has finished generating is already committed and cannot be retracted even if it turns out to violate the constraint.
 
 The runtime instead reasons about numeric prefixes directly, using a simple monotonicity argument: extending a non-negative numeral with further digits can only ever increase its magnitude (and the mirror argument holds for a negative numeral extended under a lower bound). Consequently, once a prefix already violates a bound, no digit appended afterwards can repair it---for example, a prefix of \texttt{16} against an upper bound of $15$ already violates the constraint, and by monotonicity nothing that follows it can bring the value back into range. The runtime can therefore reject the token that produced the violating digit immediately, rather than only once the number eventually closes, which matters because a numeral has no fixed length: without this proof, nothing would stop the model from continuing to append further digits indefinitely before it happened to emit a delimiter. The same argument tightens further once a decimal point has appeared, or once the integer part is a bare \texttt{0} that JSON forbids extending: at that point, the number of remaining decimal digits pins the eventual value to a narrow interval, which is enough to catch prefixes that would otherwise look too small to be excluded by magnitude alone.
+
+Figure~\ref{fig:numeric_pruning} shows why this matters: appending a digit only ever moves a prefix further along the number line, never back. A prefix of \texttt{5} can still safely grow into \texttt{57}, but once a prefix of \texttt{9} grows into \texttt{91}, it has already crossed the bound, and no digit appended after that can ever bring it back.
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    dot/.style={circle, fill=black, inner sep=1.3pt},
+    baddot/.style={circle, fill=red!70!black, inner sep=1.3pt},
+  ]
+  \draw[thick, -{Latex[length=2mm]}] (0,0) -- (15,0) node[right, font=\scriptsize] {larger value};
+
+  \draw[dashed] (10.5,-0.6) -- (10.5,1.5);
+  \node[font=\scriptsize, align=center] at (10.5,1.85) {bound\\\texttt{value} $\le 79$};
+
+  \node[dot, label={[font=\scriptsize]below:$5$}] (a1) at (2.0,0) {};
+  \node[dot, label={[font=\scriptsize]below:$57$}] (a2) at (3.8,0) {};
+  \draw[->] (a1) to[bend left=35] node[above, font=\scriptsize] {append \texttt{7}} (a2);
+
+  \node[dot, label={[font=\scriptsize]below:$9$}] (b1) at (6.5,0) {};
+  \node[baddot, label={[font=\scriptsize]below:$91$}] (b2) at (12.8,0) {};
+  \draw[->] (b1) to[bend left=25] node[above, font=\scriptsize] {append \texttt{1}} (b2);
+  \node[font=\scriptsize, red!70!black, align=center] at (12.8,-1.1) {provably\\unsalvageable};
+
+\end{tikzpicture}%
+}
+\caption{\textbf{Numeric-range pruning.} Extending a numeral only ever moves it further right on the number line. Once a prefix crosses the bound, as \texttt{91} does here, every possible continuation is unsalvageable and the token that caused the crossing is rejected immediately.}
+\label{fig:numeric_pruning}
+\end{figure}
 
 This is really the same problem as the acyclicity requirement in Section~\ref{sec:dependency_analysis}, just showing up at the level of a single field instead of a whole graph: because nothing can ever be undone once committed, the runtime has to catch what it can before it is too late. But pruning can only catch what is provable from the shape of the constraint alone --- it cannot save a value that turns out to be unsalvageable for reasons that are not visible this early. Section~\ref{sec:eval_no_backtracking} comes back to how often that happens in practice.
 
@@ -573,3 +639,72 @@ The masking step is where the compile-time analysis and the runtime's partial-ev
 \end{algorithm}
 
 The termination case in Algorithm~\ref{alg:masking} is not a theoretical possibility --- it is the same no-backtracking limitation from Sections~\ref{sec:dependency_analysis} and~\ref{sec:runtime_engine} showing up here too. Because a committed value can never be revised, it is entirely possible for an earlier field to be resolved in a way that leaves no legal continuation for a later one. When that happens, every token fails the check and the surviving set is empty. Rather than sample from a distribution that has been masked to $-\infty$ everywhere, the loop simply stops and discards the value produced so far. Finally, once a field's buffer closes, its full text is checked again as a complete value in its own right, even though every token in it already passed the check above --- a last line of defence against exactly this kind of truncation slipping through looking structurally closed.
+
+\subsection{Putting It Together: A Worked Example}
+\label{sec:worked_example}
+
+The preceding sections describe each stage of the pipeline in isolation. It helps to see all of them act on the same schema at once. Consider a small specification for provisioning a cloud server:
+
+\begin{verbatim}
+spec CloudProvision {
+    field base_ram: Integer {
+        value >= 8;
+    }
+    field instance_count: Integer {
+        value in [1, 2, 4, 8];
+    }
+    field total_ram: Integer { }
+
+    invariant calc_ram {
+        this.total_ram ==
+            this.base_ram * this.instance_count;
+    }
+
+    field tier: String {
+        value in ["standard", "enterprise"];
+    }
+
+    invariant tier_check {
+        this.total_ram > 32
+            -> this.tier == "enterprise";
+    }
+}
+\end{verbatim}
+
+On paper this looks like an ordinary schema, but its four fields are each handled differently once generation begins, and no single one of the mechanisms described above is enough to explain all four.
+
+\texttt{base\_ram} and \texttt{instance\_count} have no unresolved dependencies, so both sit at the front of the execution schedule (Section~\ref{sec:dependency_analysis}) and are sampled from the model in the ordinary way, each candidate token checked against its own bound as it is generated (Section~\ref{sec:runtime_engine}) --- \texttt{base\_ram} below \texttt{8} is masked out exactly as in Figure~\ref{fig:numeric_pruning}.
+
+\texttt{total\_ram} is not sampled at all. The \texttt{calc\_ram} invariant is flagged deterministically assignable during binding (Section~\ref{sec:semantic_binding}), and the dependency analysis schedules it after both of the fields it depends on. By the time generation reaches it, the runtime just computes the product directly (Section~\ref{sec:runtime_engine}) and the model is never invoked for this field.
+
+\texttt{tier} is sampled, but not freely. The \texttt{tier\_check} invariant does not assign its value, so it stays a field the model has to generate --- but the masking step (Section~\ref{sec:bindings_and_orchestration}) evaluates that implication against the now-resolved \texttt{total\_ram} on every candidate token, so if \texttt{total\_ram} came out above \texttt{32}, \texttt{"standard"} is masked out the moment the model tries to produce it, and only \texttt{"enterprise"} is left standing.
+
+Figure~\ref{fig:worked_example} lays this timeline out: two fields sampled under their own local bounds, one skipped entirely, and one sampled but steered by a value that was only resolved earlier in the same generation.
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    node distance=8mm,
+    fbox/.style={draw, rectangle, rounded corners=1pt, minimum width=27mm, minimum height=9mm, align=center, font=\scriptsize, fill=white},
+    arr/.style={-{Latex[length=2mm, width=1.5mm]}, thick},
+  ]
+  \node[fbox] (f1) {\texttt{base\_ram}\\sampled};
+  \node[fbox, right=of f1] (f2) {\texttt{instance\_count}\\sampled};
+  \node[fbox, right=of f2] (f3) {\texttt{total\_ram}\\bypassed};
+  \node[fbox, right=of f3] (f4) {\texttt{tier}\\sampled, masked};
+
+  \draw[arr] (f1) -- (f2);
+  \draw[arr] (f2) -- (f3);
+  \draw[arr] (f3) -- (f4);
+
+  \node[font=\scriptsize, below=2mm of f1] {\texttt{value} $\ge 8$};
+  \node[font=\scriptsize, align=center, below=2mm of f2] {\texttt{value in}\\\texttt{[1,2,4,8]}};
+  \node[font=\scriptsize, align=center, below=2mm of f3] {\texttt{= base\_ram *}\\\texttt{instance\_count}};
+  \node[font=\scriptsize, align=center, below=2mm of f4] {\texttt{total\_ram > 32}\\$\rightarrow$ \texttt{enterprise}};
+
+\end{tikzpicture}%
+}
+\caption{\textbf{One schema, four mechanisms.} \texttt{base\_ram} and \texttt{instance\_count} are sampled under their own bounds; \texttt{total\_ram} is never sampled at all, since it is computed directly once both are known; \texttt{tier} is sampled, but the choice actually available to the model depends on a value resolved earlier in the same run.}
+\label{fig:worked_example}
+\end{figure}
