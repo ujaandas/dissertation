@@ -390,9 +390,11 @@ The topological ordering determines when fields can be evaluated, but constraint
 
 \paragraph{Selective Edge Construction}
 
-Not all constraints introduce dependencies between fields. A passive validation such as $A < B$ requires both $A$ and $B$ to be available before the predicate can be evaluated, but it does not impose an ordering between them. Such constraints therefore do not contribute edges to the dependency graph.
+Not all constraints introduce dependencies between fields. A passive validation appearing in a standalone \texttt{invariant} block, such as \texttt{this.A < this.B}, requires both \texttt{A} and \texttt{B} to be available before the predicate can be evaluated, but it does not impose an ordering between them, and it is not owned by either field. Such constraints therefore do not contribute edges to the dependency graph; instead, they are attached to whichever referenced field is scheduled latest, as described under Constraint Scheduling below.
 
-The semantic binding phase conservatively marks constraints for which deterministic assignment may be possible using the \texttt{isDeterministicPossible} flag. The dependency analysis uses this classification to determine whether the constraint should introduce directed dependencies.
+The semantic binding phase conservatively marks constraints for which deterministic assignment may be possible using the \texttt{isDeterministicPossible} flag. The dependency analysis uses this classification to determine whether the constraint should introduce directed dependencies for the purpose of value computation.
+
+A passive validation written inline inside a field's own constraint block, such as \texttt{field b: Integer \{ value >= this.a; \}}, is treated differently, since it is owned by the field it is declared on. Although the constraint does not compute \texttt{b}'s value, \texttt{b} must still be scheduled after every field it references, so that the constraint can be evaluated once \texttt{b} itself has been generated. The dependency analysis therefore adds directed edges from the referenced fields to the owning field for this class of constraint as well, even though the target is not deterministically assigned.
 
 For a constraint such as $A = B + 5$, the compiler identifies $A$ as a target that can be computed from its prerequisites. The dependency analysis therefore adds directed edges from the referenced fields to the target field.
 
