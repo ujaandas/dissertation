@@ -36,6 +36,7 @@
 
             # Math
             amsmath
+            # amsthm
             mathtools
 
             # Graphics
