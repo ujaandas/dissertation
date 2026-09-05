@@ -284,7 +284,7 @@ The \texttt{invariants} architecture therefore maintains semantic state alongsid
 
 \subsubsection{Lexical Analysis and Tokenization}
 
-The \texttt{invariants} AOT compiler begins by scanning the raw DSL source into a sequence of typed tokens, each recording its type, lexeme, and line number for diagnostics. The one scanning decision worth noting is the disambiguation of compound operators from their single-character prefixes using single-token lookahead: \texttt{-} is only reduced to \texttt{MINUS} once the scanner confirms the following character is not \texttt{>}, otherwise it is emitted as \texttt{ARROW}. This is what allows subtraction and the implication operator introduced in Section~\ref{sec:type_system} to share a leading character without ambiguity.
+The \texttt{invariants} AOT compiler begins by scanning the raw DSL source into a sequence of typed tokens, each recording its type, lexeme, and line number for diagnostics. The scanner's one real decision point is telling compound operators apart from their single-character prefixes with a single token of lookahead: \texttt{-} is only reduced to \texttt{MINUS} once the scanner confirms the following character is not \texttt{>}, otherwise it is emitted as \texttt{ARROW}. This is what lets subtraction and the implication operator introduced in Section~\ref{sec:type_system} share a leading character without ambiguity.
 
 \subsubsection{Syntactic Parsing and AST Construction}
 
@@ -399,7 +399,7 @@ t(v) < t(u).
 These inequalities cannot both hold, so the cycle has no valid execution order. The same argument applies to cycles containing more than two fields.
 \end{proof}
 
-This acyclicity requirement is not an incidental limitation of the graph representation, but a direct consequence of the execution model's single-pass, no-backtracking commitment: once a field's value has been sampled or computed and appended to the generation context, it is never revisited. A cyclic dependency would require two or more fields to be resolved jointly rather than in a strict sequence, which this commit-once model has no mechanism to express. Supporting cycles would therefore mean abandoning the model entirely, in favour of either an external constraint solver capable of resolving the cyclic subset of fields analytically before generation reaches them, or a backtracking generation scheme capable of revising an earlier commitment once a later constraint proves it unsatisfiable. Both alternatives reintroduce, in a different form, exactly the latency and complexity costs that motivated moving away from post-hoc validation and repeated generation in the first place (Section~\ref{sec:architectural_overview}). The DAG restriction is therefore treated here as a deliberate scope boundary rather than an implementation shortcut, and its practical cost---an already-committed value that later proves incompatible with a downstream constraint cannot be undone---is examined empirically in the Evaluation chapter.
+This isn't just a quirk of how the graph happens to be built --- it follows directly from how generation actually works. Once a field's value has been sampled or computed, it is written into the output and never touched again; there is no going back to change it. A cyclic dependency would need two fields to be resolved together rather than one after another, which this model has no way to do. Supporting it properly would mean either bringing in an external constraint solver to resolve the cyclic fields jointly before generation reaches them, or adding a backtracking mechanism that can undo an earlier commitment once a later constraint rules it out --- and both of those reintroduce the latency and complexity this whole approach was meant to avoid in the first place (Section~\ref{sec:architectural_overview}). The real cost is that a committed value can turn out to be wrong in hindsight, with no way to fix it. That is a genuine limitation of the architecture, not just an edge case, and Section~\ref{sec:eval_no_backtracking} looks at how often it actually bites in practice.
 
 \subsubsection{Topological Sequencing via Kahn's Algorithm}
 
@@ -513,13 +513,13 @@ One complication follows directly from the fact that a specification is bound on
 
 Constraint expressions are evaluated by a recursive interpreter that walks the same bound expression trees introduced in Section~\ref{sec:semantic_binding}, using the same visitor mechanism established for the AST in general. Logical connectives are short-circuited in the usual way, including the implication operator: a false antecedent allows the entire expression to be judged true without evaluating the consequent at all.
 
-The harder requirement is that most constraint evaluation does not happen against a finished value. Because tokens are validated one at a time as they are generated, the evaluator must be able to reason about a field that is still \emph{in progress} --- a string with an unclosed quote, a number with more digits potentially still to come --- and not only about a field that has already closed. The evaluator therefore supports two evaluation modes: a complete-value mode, used once a field has closed or when computing a deterministic assignment from already-resolved values, and a partial mode, used while a value is still being produced. Under partial evaluation, equality and set-membership checks over strings are relaxed from exact matching to prefix compatibility, since an unfinished string cannot yet be judged equal or unequal to anything, only consistent or inconsistent with it so far. Without this distinction, any constraint referencing a string field in progress could only be checked once the field had already closed, which is too late to influence which token was chosen.
+More importantly, most constraint evaluation does not happen against a finished value at all. Because tokens are validated one at a time as they are generated, the evaluator has to reason about a field that is still \emph{in progress} --- a string with an unclosed quote, a number that might still grow more digits --- not just one that has already closed. So it supports two evaluation modes: a complete-value mode, used once a field has closed or when computing a deterministic assignment from already-resolved values, and a partial mode, used while a value is still being produced. Under partial evaluation, equality and set-membership checks over strings are relaxed from exact matching to prefix compatibility, since an unfinished string cannot yet be judged equal or unequal to anything, only consistent or inconsistent with it so far. Without this, any constraint referencing a string field in progress could only be checked once the field had already closed, which is too late to influence which token was chosen.
 
 \subsubsection{Deterministic Value Bypasses}
 
-A field marked deterministically assignable during binding (Section~\ref{sec:semantic_binding}) is not necessarily safe to compute the moment it is encountered: its calculation may itself depend on fields that have not yet been resolved. This is exactly the question the execution schedule from Section~\ref{sec:dependency_analysis} has already settled. When such a field is reached, the runtime does not re-derive whether the assignment is legal; it trusts the schedule, which guarantees that every prerequisite of a deterministically assignable field has already been resolved by the time that field is reached, and evaluates the assignment's expression directly against the current record of resolved values.
+A field marked deterministically assignable during binding (Section~\ref{sec:semantic_binding}) is not automatically safe to compute the moment it comes up --- its calculation might depend on fields that have not been resolved yet. But that has already been settled by the execution schedule from Section~\ref{sec:dependency_analysis}: by the time a deterministically assignable field is reached, every field its calculation depends on is guaranteed to already have a value. So the runtime does not re-check whether the assignment is legal; it trusts the schedule and simply evaluates the expression against the current record of resolved values.
 
-The computed value is written into the same evolving record used for values sampled from the language model, through the same commit step. Consequently, nothing downstream of this point --- neither later constraint evaluation nor the generation loop itself --- can distinguish a value that was computed from one that was generated token by token; the two are simply values that have been resolved. This convergence is a deliberate consequence of keeping the runtime's state model single and uniform, rather than treating computed and generated values as two separate categories that must be reconciled later.
+The computed value is written into the same running record as values sampled from the model, through the same commit step. From that point on, nothing downstream --- later constraint checks, the generation loop itself --- can tell the difference between a value that was computed and one that was generated token by token; they are just resolved values. Keeping the runtime's state this simple, with one kind of value rather than two, is what makes that possible.
 
 \subsubsection{Numeric-Range Pruning}
 
@@ -527,24 +527,49 @@ Set-membership and equality constraints admit the prefix-compatibility treatment
 
 The runtime instead reasons about numeric prefixes directly, using a simple monotonicity argument: extending a non-negative numeral with further digits can only ever increase its magnitude (and the mirror argument holds for a negative numeral extended under a lower bound). Consequently, once a prefix already violates a bound, no digit appended afterwards can repair it---for example, a prefix of \texttt{16} against an upper bound of $15$ already violates the constraint, and by monotonicity nothing that follows it can bring the value back into range. The runtime can therefore reject the token that produced the violating digit immediately, rather than only once the number eventually closes, which matters because a numeral has no fixed length: without this proof, nothing would stop the model from continuing to append further digits indefinitely before it happened to emit a delimiter. The same argument tightens further once a decimal point has appeared, or once the integer part is a bare \texttt{0} that JSON forbids extending: at that point, the number of remaining decimal digits pins the eventual value to a narrow interval, which is enough to catch prefixes that would otherwise look too small to be excluded by magnitude alone.
 
-This mechanism and the acyclicity requirement from Section~\ref{sec:dependency_analysis} are two expressions of the same underlying constraint. The DAG restriction prevents an unresolvable joint dependency between fields from arising structurally; numeric-range pruning prevents an individual field from committing to a value that is already known to be unsalvageable, wherever this can be proven ahead of time from the shape of the constraint alone. Neither mechanism can rescue a value once both have been exhausted and an unsatisfiable state is reached regardless, a limitation examined empirically in the Evaluation chapter.
+This is really the same problem as the acyclicity requirement in Section~\ref{sec:dependency_analysis}, just showing up at the level of a single field instead of a whole graph: because nothing can ever be undone once committed, the runtime has to catch what it can before it is too late. But pruning can only catch what is provable from the shape of the constraint alone --- it cannot save a value that turns out to be unsalvageable for reasons that are not visible this early. Section~\ref{sec:eval_no_backtracking} comes back to how often that happens in practice.
 
 \subsection{Python Orchestration and the Generation Loop}
 \label{sec:bindings_and_orchestration}
 
 \subsubsection{Buffer Management and Generation State}
-% Managing the raw character stream for the active field, and reconciling generated tokens into characters
-% (a model's tokenizer may split one character across multiple tokens, so the running text of a field
-% cannot always be read off the token stream directly).
+
+While a field is being generated, the driver keeps a running buffer of the tokens sampled for it so far, separate from the values already committed to the runtime's own record (Section~\ref{sec:runtime_engine}). This exists because a model's tokenizer does not necessarily emit one character per token --- multi-byte characters, and even short common substrings, can be split across token boundaries. So the text of a field in progress cannot just be read off by decoding each token as it arrives; it has to be reconstructed by re-decoding the whole buffer whenever the current text is needed, which is exactly what the masking step below relies on. Once a field's value closes, its buffer is discarded and a fresh one opened for the next field.
 
 \subsubsection{The Constrained Inference Loop}
-% Explain, conceptually, how the Python driver and the runtime from Section~\ref{sec:runtime_engine}
-% communicate each generation step: query active field + deterministic status; if deterministic,
-% pull the computed value and advance without invoking the model; otherwise, mask the model's
-% candidate tokens against the active constraints before sampling, stream the result, and commit once
-% a structural boundary (e.g. a delimiter) is reached.
-% This is where the vocabulary-masking step belongs: explain its logic (not its performance) --
-% structural pre-filtering (is this candidate even a legal partial JSON value for this field's type)
-% layered with the semantic partial-evaluation from Section~\ref{sec:runtime_engine}, applied across
-% the full candidate vocabulary each step. Good candidate for an Algorithm block, since this is the
-% one piece of the whole pipeline dense enough to need pseudocode rather than prose alone.
+
+The generation loop is what actually ties the compile-time schedule (Section~\ref{sec:dependency_analysis}) and the runtime (Section~\ref{sec:runtime_engine}) together. It runs from the Python side, but every constraint-related decision is delegated to the runtime across a thin native interface. For each field in the execution schedule, the driver first asks the runtime whether that field is deterministically computable given the values resolved so far. If it is, the runtime returns the computed value directly and the driver appends it to the output without invoking the language model at all. Otherwise, the driver enters a sampling loop: at each step, the model's candidate tokens are masked against the active field's constraints, a token is sampled from the surviving distribution, and the result is appended to the field's buffer; this repeats until a structural boundary --- a delimiter such as a closing quote or a comma --- signals that the field's value is complete, at which point the buffer's contents are committed to the runtime and the loop advances to the next field.
+
+The masking step is where the compile-time analysis and the runtime's partial-evaluation machinery (Section~\ref{sec:runtime_engine}) actually meet live model output. It runs over the entire vocabulary at every step, not just a shortlist of the model's top candidates: since the whole point is guaranteeing that no invalid token can be sampled, a shortlist cannot be trusted to catch every token that needs blocking, or to keep every low-probability but still-valid one available. Each candidate is checked in two passes, cheapest first. A structural pass asks whether appending the candidate could still form a legal partial value of the right type at all --- a string's quotes and escapes are still well-formed, say, or a numeral's digits still parse as a legal partial JSON number --- independent of anything the specification actually says. Only candidates that pass this go on to the semantic pass, which asks the same partial-evaluation question from Section~\ref{sec:runtime_engine}: is this still consistent with the constraints on the active field, complete or not. Checking structure first means the more expensive constraint evaluation only ever runs on candidates that could plausibly have been legal in the first place. Algorithm~\ref{alg:masking} lays this out; anything not in the surviving set has its probability set to $-\infty$ before sampling.
+
+\begin{algorithm}[t]
+\small
+\caption{Constraint-Guided Vocabulary Masking}
+\label{alg:masking}
+\begin{algorithmic}[1]
+
+\State \textbf{Input:} current field text $b$, vocabulary $V$, runtime $r$
+\State \textbf{Output:} set $S$ of tokens that may be sampled next
+
+\State $S \gets \emptyset$
+\State $\tau \gets \Call{ActiveFieldType}{r}$
+\For{\textbf{each} token $t \in V$}
+    \State $c \gets b \Vert t$ \Comment{candidate text if $t$ were appended}
+    \If{\Call{IsStructurallyValid}{$c, \tau$}}
+        \State $complete \gets \Call{WouldCloseField}{c}$
+        \If{\Call{ValidatePartial}{$r, c, complete$}}
+            \State $S \gets S \cup \{t\}$
+        \EndIf
+    \EndIf
+\EndFor
+
+\If{$S = \emptyset$}
+    \State \textbf{terminate generation} \Comment{no candidate can satisfy the active constraints from $b$}
+\EndIf
+
+\State \Return $S$
+
+\end{algorithmic}
+\end{algorithm}
+
+The termination case in Algorithm~\ref{alg:masking} is not a theoretical possibility --- it is the same no-backtracking limitation from Sections~\ref{sec:dependency_analysis} and~\ref{sec:runtime_engine} showing up here too. Because a committed value can never be revised, it is entirely possible for an earlier field to be resolved in a way that leaves no legal continuation for a later one. When that happens, every token fails the check and the surviving set is empty. Rather than sample from a distribution that has been masked to $-\infty$ everywhere, the loop simply stops and discards the value produced so far. Finally, once a field's buffer closes, its full text is checked again as a complete value in its own right, even though every token in it already passed the check above --- a last line of defence against exactly this kind of truncation slipping through looking structurally closed.

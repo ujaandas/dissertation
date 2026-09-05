@@ -1,0 +1,38 @@
+\section{Evaluation}
+\label{sec:evaluation}
+
+\subsection{Evaluation Methodology}
+\label{sec:eval_methodology}
+% Split into intrinsic and extrinsic evaluation.
+% Intrinsic: correctness of the compiler/runtime itself (unit test suite, scheduler and cycle-detection
+% correctness, mask-timing overhead) -- properties of invariants as a system, independent of any
+% particular LLM.
+% Extrinsic: end-to-end generation quality against baselines, on the benchmark suites below --
+% properties of how well invariants actually steers a model in practice.
+
+\subsection{Benchmark Suites and Baselines}
+\label{sec:eval_suites}
+% Synthetic complexity ladder (single-field bounds -> arithmetic cascades -> nested/multi-spec ->
+% deep dependency chains), plus schemas adapted from real production specs (chosen for external
+% validity, not just synthetic stress-testing).
+% Also include schemas designed specifically to surface failure modes (tight numeric ranges, long
+% unconstrained free text, deliberately adversarial scheduling) rather than only cases invariants is
+% expected to win on.
+% Baselines: grammar-constrained decoding (the ceiling for what a CFG can express) and unconstrained
+% prompting (the floor). Justify why xgrammar etc. were not separately benchmarked (same theoretical
+% ceiling as GBNF; only relevant for a speed comparison, not a correctness one).
+
+\subsection{Results}
+\label{sec:eval_results}
+% Field-level assertion pass rate (by suite and by constraint type), deterministic bypass rate,
+% tokens generated, wall-clock time, masking overhead as its own isolated measurement.
+
+\subsection{Revisiting the No-Backtracking Limitation}
+\label{sec:eval_no_backtracking}
+% This is where the trade-off acknowledged but not fully examined in the Methodology chapter gets
+% revisited with actual data: the DAG-acyclicity restriction (Section~\ref{sec:dependency_analysis}),
+% the gaps in numeric-range pruning (Section~\ref{sec:runtime_engine}), and the masking loop's
+% termination case (Section~\ref{sec:bindings_and_orchestration}) are all the same underlying
+% limitation showing up in different places. How often does it actually get hit in practice, under
+% what conditions, and what would it take to fix properly (an external solver, or a backtracking
+% generation scheme) -- and is that worth the added cost.
