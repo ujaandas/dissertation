@@ -7,18 +7,77 @@ The primary objective of \texttt{invariants} is to enforce semantic relationship
 
 The architecture separates static compilation from dynamic execution. During the Ahead-of-Time (AOT) phase, the \texttt{invariants} specification is parsed into an Abstract Syntax Tree (AST), semantically bound, and analyzed to extract dependencies between fields. Deterministic assignment dependencies are represented as a directed graph and used to construct a topological execution order. The resulting execution schedule and constraint metadata are passed to the runtime engine.
 
-During the Just-in-Time (JIT) phase, the runtime maintains the values generated during the current inference session and evaluates constraints against this state. For each active field, the Python orchestration layer communicates with the runtime, which determines whether candidate tokens satisfy the constraints associated with the current execution state. Invalid token choices are removed from the model's probability distribution before sampling. When a field has been identified as deterministically computable from previously resolved values, the runtime computes its value directly rather than invoking the language model for generation. This reduces both the number of generated tokens and the associated model evaluations.
+During the runtime phase that follows, the runtime maintains the values generated so far in the current inference session and evaluates constraints against this state. For each active field, the Python orchestration layer communicates with the runtime, which determines whether candidate tokens satisfy the constraints associated with the current execution state. Invalid token choices are removed from the model's probability distribution before sampling. When a field has been identified as deterministically computable from previously resolved values, the runtime computes its value directly rather than invoking the language model for generation. This reduces both the number of generated tokens and the associated model evaluations.
 
-The overall architecture is shown in Figure~\ref{fig:arch_overview}. The AOT phase performs parsing, semantic analysis, dependency extraction, and execution scheduling, while the JIT phase evaluates constraints and manages generated values during inference.
+The overall architecture is shown in Figure~\ref{fig:arch_overview}. The AOT phase performs parsing, semantic analysis, dependency extraction, and execution scheduling, while the runtime phase evaluates constraints and manages generated values as the model runs.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.85\linewidth]{figures/architectural_overview.png}
-\caption{\textbf{System architecture and execution flow.} The framework is divided into an Ahead-of-Time (AOT) compilation phase, which parses the DSL, performs semantic analysis, and constructs the field execution schedule, and a Just-in-Time (JIT) execution phase, which evaluates constraints and computes deterministic field values during inference.}
+\resizebox{0.85\linewidth}{!}{%
+\begin{tikzpicture}[
+    node distance=6mm and 10mm,
+    box/.style={draw, rectangle, rounded corners=1pt, minimum width=32mm, minimum height=9mm, align=center, font=\small, fill=white},
+    note/.style={draw, rectangle, align=center, font=\scriptsize, inner sep=3pt, fill=white},
+    arr/.style={-{Latex[length=2mm, width=1.5mm]}, thick},
+    darr/.style={-{Latex[length=2mm, width=1.5mm]}, thick, dashed},
+  ]
+
+
+  \node[box] (dsl) {Invariants DSL};
+  \node[box, below=of dsl] (lexparse) {Lexer / Parser};
+  \node[box, below=of lexparse] (ast) {AST};
+  \node[note, right=14mm of ast] (passes) {Type Check Pass \\ Semantic Binding Pass \\ Dependency Analysis Pass};
+  \node[box, below=of ast] (depgraph) {Dependency\\Graph};
+  \node[note, right=14mm of depgraph] (toposort) {Topological Sort / Ordering};
+  \node[box, below=of depgraph] (runtimeenv) {Pre-Compiled\\Runtime Environment};
+
+
+  \node[box, below=14mm of runtimeenv] (logits) {Logits Processor};
+  \node[box, right=18mm of logits] (llm) {LLM};
+  \node[box, below=of logits] (json) {Outputted JSON};
+
+
+  \draw[arr] (dsl) -- (lexparse);
+  \draw[arr] (lexparse) -- (ast);
+  \draw[arr] (ast) -- (depgraph);
+  \draw[arr] (depgraph) -- (runtimeenv);
+  \draw[arr] (runtimeenv) -- node[right, font=\scriptsize] {PyBind11} (logits);
+  \draw[arr] (logits) -- (json);
+
+
+  \draw[arr] (ast.east) to[bend left=18] (passes.west);
+  \draw[arr] (passes.west) to[bend left=18] (ast.east);
+
+  \draw[arr] (depgraph.east) to[bend left=18] (toposort.west);
+  \draw[arr] (toposort.west) to[bend left=18] (depgraph.east);
+
+
+  \draw[arr] ([yshift=1.5mm]llm.west) -- ([yshift=1.5mm]logits.east);
+  \draw[arr] ([yshift=-1.5mm]logits.east) -- node[below, midway, font=\scriptsize] {Valid Tokens} ([yshift=-1.5mm]llm.west);
+
+
+  \draw[darr] (runtimeenv.west) to[out=180, in=180, looseness=1.3]
+    node[left, midway, font=\scriptsize, align=center] {Deterministic\\Bypass} (json.west);
+
+
+  \node[fit=(dsl)(lexparse)(ast)(passes)(depgraph)(toposort)(runtimeenv), inner xsep=6mm, inner ysep=4mm] (aotbox) {};
+  \node[fit=(logits)(llm)(json), inner xsep=6mm, inner ysep=4mm] (rtbox) {};
+
+  \draw ($(aotbox.north west)+(-8mm,0)$) rectangle (aotbox.south east);
+  \fill[yellow!20] ($(aotbox.north west)+(-8mm,0)$) rectangle (aotbox.south west);
+  \node[rotate=90, font=\bfseries\footnotesize] at ($(aotbox.west)+(-4mm,0)$) {Ahead-of-Time Compilation};
+
+  \draw ($(rtbox.north west)+(-8mm,0)$) rectangle (rtbox.south east);
+  \fill[red!10] ($(rtbox.north west)+(-8mm,0)$) rectangle (rtbox.south west);
+  \node[rotate=90, font=\bfseries\footnotesize] at ($(rtbox.west)+(-4mm,0)$) {Runtime Execution};
+
+\end{tikzpicture}%
+}
+\caption{\textbf{System architecture and execution flow.} The framework is divided into an Ahead-of-Time (AOT) compilation phase, which parses the DSL, performs semantic analysis, and constructs the field execution schedule, and a runtime execution phase, which evaluates constraints and computes deterministic field values as generation proceeds.}
 \label{fig:arch_overview}
 \end{figure}
 
-The remainder of this chapter describes each stage of the architecture. Section~\ref{sec:dsl_grammar} defines the specification language and its formal grammar. Section~\ref{sec:compiler_frontend} describes lexical analysis, syntactic parsing, and the two-pass semantic binder. Section~\ref{sec:dependency_analysis} describes dependency extraction, graph construction, and execution scheduling using Kahn's algorithm. Section~\ref{sec:runtime_engine} describes the runtime engine, environment state, and deterministic value computation. Finally, Section~\ref{sec:bindings_and_orchestration} describes the native bindings and the Python generation loop.
+The remainder of this chapter describes each stage of the architecture. Section~\ref{sec:dsl_grammar} defines the specification language and its formal grammar. Section~\ref{sec:compiler_frontend} describes lexical analysis, syntactic parsing, and the two-pass semantic binder. Section~\ref{sec:dependency_analysis} describes dependency extraction, graph construction, and execution scheduling using Kahn's algorithm. Section~\ref{sec:runtime_engine} describes the runtime engine, environment state, and deterministic value computation. Finally, Section~\ref{sec:bindings_and_orchestration} describes how the Python driver and the runtime interact during generation.
 
 \subsection{The Specification Language}
 \label{sec:dsl_grammar}
@@ -295,7 +354,7 @@ The first pass and second pass both iterate over $S_{\text{AST}}$'s members beca
 
 For example, a field constraint containing the path \texttt{this.profile.cores} can be resolved against the completed symbol table and lowered to a resolved field-access expression. Subsequent execution therefore operates on this resolved representation rather than repeatedly performing symbolic name resolution during the generation loop.
 
-The second pass also performs the binder's static semantic checks. Operand types are validated while the constraint expression is bound, ensuring that the JIT execution phase does not encounter type mismatches. For example, when processing the set-membership operator (\texttt{IN}), the binder requires the right-hand operand to resolve to an array type and verifies that the left-hand operand's type matches the array's element type. The binder additionally requires the root expression of every field constraint and invariant to evaluate to the boolean primitive type.
+The second pass also performs the binder's static semantic checks. Operand types are validated while the constraint expression is bound, ensuring that the runtime phase does not encounter type mismatches once generation begins. For example, when processing the set-membership operator (\texttt{IN}), the binder requires the right-hand operand to resolve to an array type and verifies that the left-hand operand's type matches the array's element type. The binder additionally requires the root expression of every field constraint and invariant to evaluate to the boolean primitive type.
 
 After all fields have been bound, invariant declarations are processed in a separate traversal of the same member sequence. This step is intentionally distinct from the two-pass field-binding procedure, since invariants do not need to be registered as field signatures, but they are bound only after the field symbol table is complete. Thus, an invariant can freely reference any field in the specification regardless of declaration order.
 
@@ -440,51 +499,52 @@ Each constraint can therefore be evaluated at the earliest point in the executio
 \end{algorithm}
 
 \subsection{The Runtime Engine and Constraint Verification}
+\label{sec:runtime_engine}
+
+Where the AOT phase produces a static execution schedule, the runtime is responsible for carrying that schedule out during generation: tracking what has been generated so far, deciding whether the next field can be computed outright or must be sampled from the model, and judging whether a candidate value is consistent with the constraints attached to it at every point along the way, including before that value has finished being generated.
+
 \subsubsection{Environment State and Symbol Resolution}
-% File mapping: lang/src/runtime/{runtime.cpp, runtime.hpp, types.hpp}
-% Fast in-memory state representation: Hash-map-backed runtime environment mapping qualified paths to dynamic values (`std::variant`).
-% Scoped lookups and nested object path evaluation (`profile.vcpu_cores`).
+
+The runtime maintains a single evolving record of every field value generated during the current session, keyed by the same flattened field paths produced during dependency analysis (Section~\ref{sec:dependency_analysis}). Because this record is addressed by path rather than by walking the specification's structure, resolving a nested reference such as \texttt{this.profile.vcpu\_cores} at generation time is a direct lookup rather than a traversal, reusing the resolution work the binder has already done once.
+
+One complication follows directly from the fact that a specification is bound once but may be \emph{instantiated} more than once, or at different nesting depths, within a single document. A field-access path recorded during binding is relative to the specification in which it was declared, not to any particular place that specification is embedded. The runtime therefore re-qualifies such a path against its actual instantiation site each time it is evaluated, allowing one bound representation of a nested specification to be reused wherever it appears, rather than re-binding a fresh copy for every occurrence.
 
 \subsubsection{Incremental AST Evaluation}
-% File mapping: lang/src/runtime/{evaluator.cpp, evaluator.hpp}
-% Interpreting expressions against partial environment states.
-% Short-circuit evaluation for logical connectives and conditional implications ($A \to B$).
+
+Constraint expressions are evaluated by a recursive interpreter that walks the same bound expression trees introduced in Section~\ref{sec:semantic_binding}, using the same visitor mechanism established for the AST in general. Logical connectives are short-circuited in the usual way, including the implication operator: a false antecedent allows the entire expression to be judged true without evaluating the consequent at all.
+
+The harder requirement is that most constraint evaluation does not happen against a finished value. Because tokens are validated one at a time as they are generated, the evaluator must be able to reason about a field that is still \emph{in progress} --- a string with an unclosed quote, a number with more digits potentially still to come --- and not only about a field that has already closed. The evaluator therefore supports two evaluation modes: a complete-value mode, used once a field has closed or when computing a deterministic assignment from already-resolved values, and a partial mode, used while a value is still being produced. Under partial evaluation, equality and set-membership checks over strings are relaxed from exact matching to prefix compatibility, since an unfinished string cannot yet be judged equal or unequal to anything, only consistent or inconsistent with it so far. Without this distinction, any constraint referencing a string field in progress could only be checked once the field had already closed, which is too late to influence which token was chosen.
 
 \subsubsection{Deterministic Value Bypasses}
-% Detection of equality-constrained assignments (`value == <expr>`).
-% Automatic evaluation of downstream fields whose input variables are completely satisfied in the current environment.
-% Computing and committing values directly in C++, bypassing the LLM completely.
 
-\subsection{Native Interoperability and Zero-Copy Logit Masking}
-\subsubsection{The Python/C++ Interface via \texttt{pybind11}}
-% File mapping: lang/src/bindings/bindings.cpp
-% Exposing the `EngineSession` interface to the host Python interpreter.
-% Memory boundary management: Passing references and string views across the FFI without heap copying.
+A field marked deterministically assignable during binding (Section~\ref{sec:semantic_binding}) is not necessarily safe to compute the moment it is encountered: its calculation may itself depend on fields that have not yet been resolved. This is exactly the question the execution schedule from Section~\ref{sec:dependency_analysis} has already settled. When such a field is reached, the runtime does not re-derive whether the assignment is legal; it trusts the schedule, which guarantees that every prerequisite of a deterministically assignable field has already been resolved by the time that field is reached, and evaluates the assignment's expression directly against the current record of resolved values.
 
-\subsubsection{Zero-Copy In-Place Logit Manipulation}
-% Native buffer access via `pybind11::array_t<float, pybind11::array::c_style | pybind11::array::forcecast>`.
-% Streaming token evaluation: Validating partial string prefixes against active AST constraints.
-% Overwriting invalid token probabilities with $-\infty$ directly inside the model's output logits buffer.
-% Structural character handling: Committing JSON delimiters (`{`, `}`, `,`, `:`) and string escapes natively.
+The computed value is written into the same evolving record used for values sampled from the language model, through the same commit step. Consequently, nothing downstream of this point --- neither later constraint evaluation nor the generation loop itself --- can distinguish a value that was computed from one that was generated token by token; the two are simply values that have been resolved. This convergence is a deliberate consequence of keeping the runtime's state model single and uniform, rather than treating computed and generated values as two separate categories that must be reconciled later.
 
-\subsection{Python Orchestration and Decoding Control Loop}
+\subsubsection{Numeric-Range Pruning}
+
+Set-membership and equality constraints admit the prefix-compatibility treatment described above because a partial string is either a valid prefix of some allowed value or it is not. Numeric range constraints, such as an upper bound on a field's value, do not admit the same treatment: a numeral prefix such as \texttt{16} is compatible with a wide range of eventual values, some of which may satisfy the constraint and some of which may not. Treating this the same way as a string --- permitting the prefix and deferring the actual check until the number closes --- would defer the check past the point where it is useful, since, by the no-backtracking argument already made in Section~\ref{sec:dependency_analysis}, a value that has finished generating is already committed and cannot be retracted even if it turns out to violate the constraint.
+
+The runtime instead reasons about numeric prefixes directly, using a simple monotonicity argument: extending a non-negative numeral with further digits can only ever increase its magnitude (and the mirror argument holds for a negative numeral extended under a lower bound). Consequently, once a prefix already violates a bound, no digit appended afterwards can repair it---for example, a prefix of \texttt{16} against an upper bound of $15$ already violates the constraint, and by monotonicity nothing that follows it can bring the value back into range. The runtime can therefore reject the token that produced the violating digit immediately, rather than only once the number eventually closes, which matters because a numeral has no fixed length: without this proof, nothing would stop the model from continuing to append further digits indefinitely before it happened to emit a delimiter. The same argument tightens further once a decimal point has appeared, or once the integer part is a bare \texttt{0} that JSON forbids extending: at that point, the number of remaining decimal digits pins the eventual value to a narrow interval, which is enough to catch prefixes that would otherwise look too small to be excluded by magnitude alone.
+
+This mechanism and the acyclicity requirement from Section~\ref{sec:dependency_analysis} are two expressions of the same underlying constraint. The DAG restriction prevents an unresolvable joint dependency between fields from arising structurally; numeric-range pruning prevents an individual field from committing to a value that is already known to be unsalvageable, wherever this can be proven ahead of time from the shape of the constraint alone. Neither mechanism can rescue a value once both have been exhausted and an unsatisfiable state is reached regardless, a limitation examined empirically in the Evaluation chapter.
+
+\subsection{Python Orchestration and the Generation Loop}
+\label{sec:bindings_and_orchestration}
+
 \subsubsection{Buffer Management and Generation State}
-% File mapping: llm/src/invariants/{Buffer.py, State.py}
-% Managing the raw character stream, active field tracking, and token-to-character reconciliation.
-% Synchronizing the physical text generation window with the C++ state machine's expected symbol.
+% Managing the raw character stream for the active field, and reconciling generated tokens into characters
+% (a model's tokenizer may split one character across multiple tokens, so the running text of a field
+% cannot always be read off the token stream directly).
 
 \subsubsection{The Constrained Inference Loop}
-% File mapping: llm/src/invariants/{Engine.py, Processor.py}
-% Interfacing with inference backends (e.g., `llama.cpp`).
-% The unified execution cycle:
-%   1. Query C++ session for active field and deterministic status.
-%   2. If deterministic: execute C++ bypass, append solved value, advance state.
-%   3. If non-deterministic: apply in-place C++ logit mask, sample next token, stream characters, commit on boundary delimiter.
-
-\subsubsection{Comprehensive Verification Strategy}
-% Granular Unit Testing with GoogleTest (`lang/tests/`):
-%   - Lexer and Parser edge cases (operators, types, statements).
-%   - Semantic Binder and Symbol Table resolution tests.
-%   - Dependency Graph cycle-detection and topological sorting validation.
-%   - Runtime evaluator operations and edge-case invariants.
-% Python integration test suite (`llm/tests/`): Verifying `Buffer`, `Processor`, and end-to-end token generation loops.
+% Explain, conceptually, how the Python driver and the runtime from Section~\ref{sec:runtime_engine}
+% communicate each generation step: query active field + deterministic status; if deterministic,
+% pull the computed value and advance without invoking the model; otherwise, mask the model's
+% candidate tokens against the active constraints before sampling, stream the result, and commit once
+% a structural boundary (e.g. a delimiter) is reached.
+% This is where the vocabulary-masking step belongs: explain its logic (not its performance) --
+% structural pre-filtering (is this candidate even a legal partial JSON value for this field's type)
+% layered with the semantic partial-evaluation from Section~\ref{sec:runtime_engine}, applied across
+% the full candidate vocabulary each step. Good candidate for an Algorithm block, since this is the
+% one piece of the whole pipeline dense enough to need pseudocode rather than prose alone.

@@ -44,6 +44,7 @@
             caption
             float
             booktabs
+            pgf
 
             # Algorithms
             listings
