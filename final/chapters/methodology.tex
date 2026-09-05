@@ -233,10 +233,6 @@ The resulting token stream is processed by a hand-written recursive descent pars
 
 The resulting AST separates statement, expression, and type nodes, mirroring the grammar's own division in Section~\ref{sec:grammar_def}.
 
-\subsubsection{The Visitor Pattern}
-
-Rather than placing traversal logic inside the AST node definitions themselves, compiler operations over the tree are implemented as separate visitors, so that new passes can be added without modifying the node types they operate on. In \texttt{invariants}, this is not merely a structural convenience: serialization, structural formatting, and syntax tree visualization are all implemented as independent visitors over the same AST, and the semantic binder and dependency extractor described in the remainder of this chapter reuse the identical mechanism to inspect and lower AST nodes.
-
 \subsection{Semantic Analysis and Symbol Resolution}
 \label{sec:semantic_analysis}
 
