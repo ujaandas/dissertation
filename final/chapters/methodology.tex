@@ -242,9 +242,7 @@ Rather than placing traversal logic inside the AST node definitions themselves, 
 
 \subsubsection{Lexical Scoping and Symbol Table Architecture}
 
-The symbol table acts as the authoritative registry for all declared entities within a specification module, bridging the gap between raw syntactic identifiers and their concrete execution semantics. Because \texttt{invariants} supports compositional schemas where fields can reference other user-defined specifications, the symbol table employs a strict two-tier hierarchical architecture to enforce lexical scoping.
-
-At the root level, the \texttt{SymbolTable} maintains a map of globally available specifications (\texttt{SpecSymbol}). Each specification subsequently encapsulates its own isolated map of internal field/invariant declarations (\texttt{FieldSymbol})\footnote{For the purposes of semantic analysis and symbol resolution, fields and invariant statements can be treated equally.\label{foot:field_symbol}}. This hierarchy guarantees that local field/invariant identifiers are safely scoped to their parent schema, preventing naming collisions across distinct components.
+The symbol table acts as the authoritative registry for all declared entities within a specification module, bridging the gap between raw syntactic identifiers and their concrete execution semantics. Because \texttt{invariants} supports compositional schemas where fields can reference other user-defined specifications, it is organised as a two-tier hierarchy to enforce lexical scoping: a global registry of every declared specification, each of which in turn owns its own isolated registry of the fields and invariants declared within it\footnote{For the purposes of semantic analysis and symbol resolution, fields and invariant statements can be treated equally.\label{foot:field_symbol}}. This hierarchy guarantees that local field/invariant identifiers are safely scoped to their parent schema, preventing naming collisions across distinct components.
 
 \subsubsection{Two-Pass Semantic Binding}
 \label{sec:semantic_binding}
@@ -268,7 +266,7 @@ Algorithm~\ref{alg:two_pass_binder} summarizes the procedure. The input is the s
 \Statex
 \State \emph{// Pass 1: Register all field signatures}
 \For{\textbf{each} member $m$ \textbf{in} $S_{\text{AST}}.\text{members}$}
-  \If{$m$ is a \texttt{FieldStmt} $f$}
+  \If{$m$ is a field declaration $f$}
     \State $T_f \gets \Call{BindType}{f.\text{type}}$
     \State \Call{RegisterField}{$s.\text{name}, f.\text{identifier}, T_f$}
   \EndIf
@@ -277,7 +275,7 @@ Algorithm~\ref{alg:two_pass_binder} summarizes the procedure. The input is the s
 \Statex
 \State \emph{// Pass 2: Bind fields with all signatures visible}
 \For{\textbf{each} member $m$ \textbf{in} $S_{\text{AST}}.\text{members}$}
-  \If{$m$ is a \texttt{FieldStmt} $f$}
+  \If{$m$ is a field declaration $f$}
     \State $f_{\text{Bound}} \gets \Call{BindField}{f}$
     \State \Call{AppendField}{$S_{\text{Bound}}, f_{\text{Bound}}$}
   \EndIf
@@ -286,27 +284,26 @@ Algorithm~\ref{alg:two_pass_binder} summarizes the procedure. The input is the s
 \Statex
 \State \emph{// Bind invariants}
 \For{\textbf{each} member $m$ \textbf{in} $S_{\text{AST}}.\text{members}$}
-  \If{$m$ is an \texttt{InvariantStmt} $i$}
+  \If{$m$ is an invariant declaration $i$}
     \State $i_{\text{Bound}} \gets \Call{BindInvariant}{i}$
     \State \Call{AppendInvariant}{$S_{\text{Bound}}, i_{\text{Bound}}$}
   \EndIf
 \EndFor
 
-\State \Call{ClearActiveSpec}{}
 \State \Return $S_{\text{Bound}}$
 
 \end{algorithmic}
 \end{algorithm}
 
-The first pass and second pass both iterate over $S_{\text{AST}}$'s members because the AST stores fields and invariants in a single member sequence (see note~\ref{foot:field_symbol}). Each pass selects only the member kind relevant to that phase. During the first pass, \texttt{FieldStmt} nodes (which are akin to a class' "members", or a schema's possible "keys") are identified and their types are resolved and registered in the symbol table. Consequently, by the time \Call{BindField}x is invoked in the second pass, every field signature is already globally visible. The second pass can therefore resolve references to fields declared either before or after the referencing field.
+The first pass and second pass both iterate over $S_{\text{AST}}$'s members because the grammar stores fields and invariants in a single, order-preserving member sequence (see note~\ref{foot:field_symbol}); each pass simply selects only the member kind relevant to that phase. During the first pass, field declarations (akin to a class's members, or a schema's possible keys) are identified and their types are resolved and registered in the symbol table. Consequently, by the time a field's constraints are bound in the second pass, every field signature in the specification is already globally visible, so the second pass can resolve references to fields declared either before or after the referencing field.
 
-For example, a field constraint containing the path \texttt{this.profile.cores} can be resolved against the completed symbol table and lowered to a \texttt{BoundFieldAccessExpr}. Subsequent execution therefore operates on bound field-access representations rather than repeatedly performing symbolic name resolution during the generation loop.
+For example, a field constraint containing the path \texttt{this.profile.cores} can be resolved against the completed symbol table and lowered to a resolved field-access expression. Subsequent execution therefore operates on this resolved representation rather than repeatedly performing symbolic name resolution during the generation loop.
 
-The second pass also performs the binder's static semantic checks. Operand types are validated while the constraint expression is bound, ensuring that the JIT execution phase does not encounter type mismatches. For example, when processing the set-membership operator (\texttt{IN}), the binder requires the right-hand operand to resolve to a \texttt{ResolvedArrayType} and verifies that the left-hand operand's type matches the array's element type. The binder additionally requires the root expression of every field constraint and invariant to evaluate to the boolean primitive type.
+The second pass also performs the binder's static semantic checks. Operand types are validated while the constraint expression is bound, ensuring that the JIT execution phase does not encounter type mismatches. For example, when processing the set-membership operator (\texttt{IN}), the binder requires the right-hand operand to resolve to an array type and verifies that the left-hand operand's type matches the array's element type. The binder additionally requires the root expression of every field constraint and invariant to evaluate to the boolean primitive type.
 
 After all fields have been bound, invariant declarations are processed in a separate traversal of the same member sequence. This step is intentionally distinct from the two-pass field-binding procedure, since invariants do not need to be registered as field signatures, but they are bound only after the field symbol table is complete. Thus, an invariant can freely reference any field in the specification regardless of declaration order.
 
-The binder also performs an early structural classification of constraints to identify candidates for deterministic computation. This classification is deliberately conservative because the binder does not determine whether a constraint can actually be executed deterministically---that validation occurs later during dependency analysis. Instead, it flags constraints whose structural syntax is compatible with a closed-form assignment. Specifically, if a constraint's root expression is a binary equality operation (\texttt{==}) where one operand explicitly targets a known field path (e.g., \texttt{this.x}) or the active generation context (\texttt{value}), the binder tags the resulting \texttt{BoundConstraint} with an \texttt{isDeterministicPossible} flag and records the target variable. This metadata is then passed to the dependency analyzer, which uses it to identify prerequisites and construct directional dependency edges for these candidate assignments.
+The binder also performs an early structural classification of constraints to identify candidates for deterministic computation. This classification is deliberately conservative because the binder does not determine whether a constraint can actually be executed deterministically---that validation occurs later during dependency analysis. Instead, it flags constraints whose structural syntax is compatible with a closed-form assignment. Specifically, if a constraint's root expression is a binary equality operation (\texttt{==}) where one operand explicitly targets a known field path (e.g., \texttt{this.x}) or the active generation context (\texttt{value}), the binder marks the constraint as \emph{deterministically assignable} and records its target variable. This classification is then passed to the dependency analyzer, which uses it to identify prerequisites and construct directional dependency edges for these candidate assignments.
 
 \subsection{Dependency Analysis and Execution Scheduling}
 \label{sec:dependency_analysis}
@@ -365,7 +362,7 @@ The topological ordering determines when fields can be evaluated, but constraint
 
 Not all constraints introduce dependencies between fields. A passive validation appearing in a standalone \texttt{invariant} block, such as \texttt{this.A < this.B}, requires both \texttt{A} and \texttt{B} to be available before the predicate can be evaluated, but it does not impose an ordering between them, and it is not owned by either field. Such constraints therefore do not contribute edges to the dependency graph; instead, they are attached to whichever referenced field is scheduled latest, as described under Constraint Scheduling below.
 
-The semantic binding phase conservatively marks constraints for which deterministic assignment may be possible using the \texttt{isDeterministicPossible} flag. The dependency analysis uses this classification to determine whether the constraint should introduce directed dependencies for the purpose of value computation.
+The semantic binding phase conservatively marks constraints for which deterministic assignment may be possible, as described in Section~\ref{sec:semantic_binding}. The dependency analysis uses this classification to determine whether the constraint should introduce directed dependencies for the purpose of value computation.
 
 A passive validation written inline inside a field's own constraint block, such as \texttt{field b: Integer \{ value >= this.a; \}}, is treated differently, since it is owned by the field it is declared on. Although the constraint does not compute \texttt{b}'s value, \texttt{b} must still be scheduled after every field it references, so that the constraint can be evaluated once \texttt{b} itself has been generated. The dependency analysis therefore adds directed edges from the referenced fields to the owning field for this class of constraint as well, even though the target is not deterministically assigned.
 
@@ -397,7 +394,7 @@ Each constraint can therefore be evaluated at the earliest point in the executio
 \Statex
 \State \emph{// Construct dependency edges}
 \For{\textbf{each} constraint $c \in C$}
-    \If{$c.\text{isDeterministicPossible}$}
+    \If{$\Call{IsAssignable}{c}$}
         \State $T \gets \Call{DetermineTarget}{c}$
         \State $D \gets \Call{ExtractDependencies}{c}$
         \For{\textbf{each} $d \in D$}
@@ -431,7 +428,7 @@ Each constraint can therefore be evaluated at the earliest point in the executio
 \Statex
 \State \emph{// Attach constraints to the execution schedule}
 \For{\textbf{each} constraint $c \in C$}
-    \If{$c.\text{isDeterministicPossible}$}
+    \If{$\Call{IsAssignable}{c}$}
         \State $T \gets \Call{DetermineTarget}{c}$
         \State \Call{AttachConstraint}{$E_{\text{Schedule}}, T, c$}
     \Else
