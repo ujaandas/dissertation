@@ -5,14 +5,24 @@
 
 \begin{document}
 
-\pagenumbering{arabic}
+% Frontmatter: single column, no page numbers, laid out like a standard dissertation
+% cover rather than the IEEEtran conference-paper title block.
+\onecolumn
+\pagenumbering{gobble}
 
-% Frontmatter
-\input{frontmatter/title}
-\input{frontmatter/abstract}
-
-% Chapters
+\input{frontmatter/titlepage}
 \clearpage
+\input{frontmatter/acknowledgements}
+\clearpage
+
+% Chapters: back to the IEEEtran two-column body, numbering restarts at 1.
+% Abstract uses IEEEtran's own \abstract environment (not a separate page), so it renders
+% in the standard bold-run-in IEEE conference style at the top of the two-column body.
+\twocolumn
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\input{frontmatter/abstract}
 \input{chapters/introduction}
 \input{chapters/background}
 \input{chapters/methodology}

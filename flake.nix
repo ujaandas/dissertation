@@ -33,6 +33,7 @@
             titlesec
             tocloft
             enumitem
+            placeins
 
             # Math
             amsmath

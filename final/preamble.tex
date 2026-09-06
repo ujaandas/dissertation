@@ -9,7 +9,10 @@
 \usepackage{xcolor}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
+\usepackage{float}
+\usepackage{placeins}
 \usepackage{tabularx}
+\usepackage{booktabs}
 \usepackage[hidelinks]{hyperref}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta, positioning, fit, calc}
@@ -23,6 +26,11 @@ T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
 \usepackage{amsthm}
 \newtheorem{theorem}{Theorem}
 \newtheorem{lemma}{Lemma}
+
+% Let columns end short rather than stretching text with rubber glue to flush the
+% bottom edge -- with several forced-placement ([H]) algorithm/figure floats, flushbottom
+% produces visibly gappy paragraphs on the page directly before a float that didn't fit.
+\raggedbottom
 
 \definecolor{ebnfKeyword}{RGB}{0, 51, 153}
 \definecolor{ebnfType}{RGB}{128, 0, 128}

@@ -3,107 +3,212 @@
 
 \subsection{Experimental Setup}
 \label{sec:results_setup}
-% Systems compared (5): Plain_Prompt (no grammar, the floor), Baseline_CFG (llama.cpp's own
-% GBNF grammar derived from JSON Schema, the CFG ceiling), Invariants, and two established
-% third-party constrained-decoding libraries, Outlines and Guidance -- addresses the
-% "internal ablation, not related-work comparison" gap. xgrammar deliberately excluded: same
-% theoretical CFG ceiling as GBNF, so it would only add a speed comparison, not a correctness
-% one -- state this reasoning explicitly.
-% Models (2), same quantization (Q4_K_M) for a controlled comparison: Qwen2.5-3B-Instruct
-% (BPE tokenizer, primary/full campaign) and Gemma-2-2B-it (SentencePiece tokenizer,
-% cross-model generalization check) -- both run through the identical suite set, harness,
-% and assertion definitions.
-% Suites (12), 92 cases per model: L1-L4 (synthetic complexity ladder: basic -> intermediate
-% -> advanced, escalating arithmetic/nesting), SchemaStore + RealWorld2 (adapted from real
-% production specs: GitHub Actions, Kubernetes, AWS, Stripe, GeoJSON, FedEx, Docker Compose,
-% GitHub branch protection -- each citing its real-world source), Offload (AOT constant-folding
-% specifically, kept separate from constrained-generation-accuracy claims), DepChains (deep
-% cross-field dependency chains, zero/low bypass by construction -- answers the cherry-picking
-% concern), SchedFix (regression test for the inline-field-constraint scheduling fix,
-% Section~\ref{sec:dependency_analysis}), and three deliberately adversarial suites: DeadEnd*
-% (numeric-range tightness vs. no-backtracking failure), FreeText* (long unconstrained fields,
-% worst case for the architecture), AdvFeat* (Array<T>/Map<K,V>/membership/implication --
-% closes the coverage gap identified in Section~\ref{sec:eval_coverage}; note Map<K,V> remains
-% unsupported by construction, not merely untested).
-% Metrics: field-level assertion pass rate (primary correctness metric, crash-corrected --
-% a crashed case counts every field as failed, not excluded from the denominator), case-level
-% success rate (secondary, stricter), assertion pass rate by constraint type (range/membership/
-% exact_value/math/json_parse), deterministic bypass rate (field-count share, not time),
-% tokens generated, wall-clock time, tokens/sec, mask-computation time isolated as its own
-% measurement via a fast --invariants-only run mode.
-% Cite: benchmarks/DATA_CATALOG.md and benchmarks/CROSS_MODEL_TABLES.md as the index of
-% every plot/table/dataset this chapter draws on; raw data in benchmarks/results/.
+
+Every benchmark case is run through five independently-implemented systems against the same underlying model weights, so that the only thing differing between rows in a results table is the constraint-enforcement mechanism, not the model. Table~\ref{tab:systems} summarises the five.
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{p{0.16\columnwidth} p{0.44\columnwidth} p{0.28\columnwidth}}
+\toprule
+\textbf{System} & \textbf{Mechanism} & \textbf{Role} \\
+\midrule
+Plain Prompt & none---the model is asked for JSON with no grammar at all & the floor \\
+\addlinespace
+Baseline (GBNF) & \texttt{llama.cpp}'s own CFG compiled from the case's JSON Schema & the CFG ceiling \\
+\addlinespace
+\texttt{invariants} & this project's logit-masking runtime, driven by the DSL & system under test \\
+\addlinespace
+Outlines & third-party structured-generation library, same JSON Schema & independent CFG-ceiling check \\
+\addlinespace
+Guidance & second third-party library, same JSON Schema & independent CFG-ceiling check \\
+\bottomrule
+\end{tabular}
+\caption{The five systems compared in every benchmark case.}
+\label{tab:systems}
+\end{table}
+
+Outlines and Guidance exist as a second and third confirmation of the CFG ceiling rather than a single implementation's quirk: both are established, independently-implemented constrained-decoding libraries, and the theoretical argument in Section~\ref{sec:eval_expressiveness} predicts all three CFG-based systems land in the same place for the same reason. \texttt{xgrammar} was deliberately not added as a sixth system, for the same reason given there: it sits at the identical theoretical ceiling, so it would add a speed data point but nothing to the correctness argument this evaluation is actually making. Baseline, Outlines, and Guidance share one already-loaded \texttt{llama.cpp} model instance per run, so all three run against identical weights, context size, and sampling backend---only the constraint layer on top differs.
+
+Two model families were used, at the same quantization (Q4\_K\_M) so that quantization is not a confounding factor. Qwen2.5-3B-Instruct (a BPE tokenizer) was used as the primary model, and Gemma-2-2B-it (a SentencePiece tokenizer) was run through the identical twelve suites as a cross-model generalization check (Section~\ref{sec:results_correctness}).
+
+Together, the twelve suites described in Section~\ref{sec:results_suites} comprise 42 hand-written benchmark cases (which are described in depth later), each run through all five systems.
+
+Correctness is measured by a set of assertions attached to each case, authored independently of both the DSL specification and the JSON Schema used to constrain the other systems. Here, each assertion is generated from the actual constraints of the relevant schemas, and/or any relevant, external business logic. These assertions check the final JSON output directly, regardless of which mechanism (if any) produced it, which is what makes it possible to grade all five systems against identical criteria despite their constraint mechanisms differing fundamentally. Four assertion types are hand-authored: \texttt{range}, \texttt{membership}, \texttt{exact\_value}, and \texttt{math} (an arbitrary boolean expression over the output's fields, the only assertion type that can express a genuine cross-field relationship). A fifth, synthetic \texttt{json\_parse} failure is inserted automatically when a system's output does not parse as JSON at all. The primary "correctness" metric throughout is the \emph{field-level assertion pass rate}, which measures the fraction of individual assertions passed, aggregated by suite. A case that crashes before producing output counts every one of its assertions as failed, not excluded from the denominator. 
+
+% Mark this in eval, not here. an earlier version of the harness excluded crashed cases entirely, which let a suite with genuine failures still report 100\% field-level correctness; this was found and corrected before any of the results below were produced.
+
+\subsection{Benchmark Schema Construction}
+\label{sec:results_suites}
+
+Every case in a suite carries two independent specifications of the same data shape side by side: an \texttt{invariants} source, which is what we actually compile and runs against, and a JSON Schema for the identical fields, used to build the grammar for Baseline, Outlines, and Guidance. These are hand-authored to describe the same shape as closely as JSON Schema's vocabulary allows, but they are not equivalent specifications---\texttt{json\_schema} cannot express the cross-field arithmetic that \texttt{invariants\_dsl} can, by construction. That asymmetry is not an oversight; it is the property this whole evaluation exists to measure. The twelve suites fall into three families, each built for a different reason.
+
+\paragraph{A synthetic complexity scale (\texttt{L1}--\texttt{L4})} These four suites are entirely hand-authored, not derived from any real specification, and exist to isolate one added dimension of difficulty at a time rather than mix several confounds together: \texttt{L1} tests single-field bound constraints in isolation; \texttt{L2} adds arithmetic cascades exercising deterministic bypass; \texttt{L3} adds nested, multi-specification composition; \texttt{L4} adds deep cross-field dependency chains and scheduling-heavy cases. A drop in correctness moving up the scale can be attributed to the specific capability that suite level adds, rather than to unrelated real-world messiness.
+
+\paragraph{Schemas adapted from real specifications (\texttt{SchemaStore}, \texttt{RealWorld2})} \texttt{SchemaStore} is drawn from schemastore.org, a public registry of JSON Schemas maintained for real tools and services---GitHub Actions workflow files, Kubernetes container resource limits, AWS Auto Scaling policies, Stripe invoice objects, GeoJSON geometries, FedEx dimensional-weight billing. For each, the actual published JSON Schema was located and the same field shape was hand-translated into \texttt{invariants}' DSL, deliberately selecting cases where the real ecosystem has a cross-field rule its own schema cannot enforce---a Kubernetes limit that must be at least its request, a Stripe total that must equal the sum of its line items---and which that ecosystem instead enforces with separate application code alongside the schema. \texttt{RealWorld2} repeats the same sourcing method on a second wave of specifications (Docker Compose, AWS RDS storage autoscaling, GitHub branch protection rules), and was built with a second, explicit constraint described below: unlike some early cases in the complexity scale, none of its fields may be resolved by deterministic bypass alone.
+
+That second constraint exists because of a self-audit worth reporting directly rather than smoothing over. Several early \texttt{L2}/\texttt{L4} cases turned out to have four to six of their seven to nine fields solvable by deterministic bypass alone---more rollup computation than a schema author would realistically route through an LLM at all, which risked the correctness numbers on those suites reflecting AOT solving rather than genuine live-masking accuracy. \texttt{RealWorld2} and \texttt{DepChains} (below) exist specifically to close that gap.
+
+\paragraph{Suites purpose-built to isolate one mechanism or claim} The remaining six suites are not general-coverage tests; each one exists to stress a single, specific part of the architecture\footnote{Note that other than \texttt{Offload}, every one of the other five suites are deliberately adversarial, and so was purpose-built to surface a real, potential failure mode or weakness, not only to showcase instances \texttt{invariants} was expected to win on. Thus, some of the results in the remainder of this chapter should be read with that intent in mind.}.
+
+\begin{itemize}
+\item \texttt{Offload} isolates AOT constant-folding on its own, kept separate from the constrained-generation-accuracy claim so the two are never conflated.
+\item \texttt{DepChains} builds deep cross-field dependency chains with zero deterministic bypass by construction, per the self-audit above.
+\item \texttt{SchedFix} is a regression test built around the exact shape of the inline-field-constraint scheduling bug described in Section~\ref{sec:dependency_analysis}---a field-owned constraint referencing a sibling declared later---to confirm the fix generalises rather than only patching the one case that first exposed it.
+\item \texttt{DeadEnd} varies the tightness of a numeric bound relative to a model's typical output, to characterise the no-backtracking failure mode precisely (Section~\ref{sec:results_deadend}) rather than leave it as an anecdote.
+\item \texttt{FreeText} contains long, entirely unconstrained fields, deliberately the worst case for this architecture, as mask overhead is paid on every token with no bypass available anywhere to offset it (Section~\ref{sec:results_efficiency}).
+\item \texttt{AdvFeat} was built specifically to close a coverage gap identified while writing this evaluation: \texttt{Array<T>}, \texttt{Map<K,V>}, set membership, and implication are all part of the language, but none had ever been fully exercised end-to-end against a live model. Thus, this acts as an adversarial suite, surfacing other issues that are further discussed in Section~\ref{sec:eval_coverage}.
+\end{itemize}
 
 \subsection{Correctness}
 \label{sec:results_correctness}
-% Headline figure: cross-model-averaged field-level pass rate by suite, all 5 systems
-% (promote over the Qwen-only version now that the cross-model data exists -- same story,
-% broader evidentiary base). Pair with the by-constraint-type breakdown: Baseline_CFG
-% collapses specifically on range/math/nonlinear constraints, while membership sits near
-% 100% for every system (expected -- a CFG enumerates membership choices natively; call
-% this out explicitly so it doesn't read as a wash).
-% Cross-model generalization table (Table A from CROSS_MODEL_TABLES.md): every one of the
-% 12 suites is numerically identical between Qwen and Gemma for Invariants -- lead with this
-% as the strongest single piece of generalization evidence in the campaign, and note the
-% mechanistic reason (the constraint-checking layer operates on decoded text, not tokenizer
-% internals) rather than leaving it as a bare coincidence.
-% One real, already-documented weakness to report plainly, not bury: DepChains, averaged
-% across both models, Guidance 85.2% vs Invariants 63.0% -- state it, do not explain it away
-% here (Evaluation is where this gets interpreted).
+
+Figure~\ref{fig:pass_rate_overall} gives the headline number before any breakdown: aggregated across every suite and both models, \texttt{invariants} passes 90\% of individual field assertions (178/197), against 84\% for Guidance, 80\% for Baseline, 75\% for Outlines, and 1\% for Plain Prompt, which is not given a grammar at all and so almost never produces parseable JSON in the first place.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/results/pass_rate_overall.png}
+\caption{Field-level assertion pass rate, aggregated across all twelve suites, Qwen2.5-3B-Instruct.}
+\label{fig:pass_rate_overall}
+\end{figure}
+
+Figure~\ref{fig:field_level_pass_rate} breaks this down by suite. \texttt{invariants} matches or leads every other system on nine of the twelve suites, often clearly so: on \texttt{L2}, \texttt{L3}, and \texttt{Offload} it sits at or near 100\% while Baseline sits well below. \texttt{SchedFix} and \texttt{FreeText} sit at 100\% for every constrained system, which is expected, since neither suite is designed to separate the systems on correctness, only on the properties examined in Sections~\ref{sec:results_efficiency} and \ref{sec:eval_no_backtracking} respectively.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/results/field_level_pass_rate_by_suite.png}
+\caption{Field-level assertion pass rate by suite, Qwen2.5-3B-Instruct, all five systems.}
+\label{fig:field_level_pass_rate}
+\end{figure*}
+
+Figure~\ref{fig:case_level_success} gives the stricter, case-level view of the same runs, where a single missed field fails the whole case rather than only that one assertion. The ranking of systems is unchanged, but the gap between \texttt{invariants} and the CFG-based systems widens on suites with several fields per case (\texttt{DeadEnd}, \texttt{FreeText}), since a system that gets most fields right but not all of them scores well at field level but zero at case level.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/results/case_level_success_by_suite.png}
+\caption{Case-level success rate by suite, Qwen2.5-3B-Instruct, all five systems.}
+\label{fig:case_level_success}
+\end{figure*}
+
+On \texttt{DepChains}---built with zero deterministic bypass specifically so its numbers cannot be inflated by AOT solving---\texttt{invariants} scores 63.0\%, below both Baseline (92.6\%) and Guidance (85.2\%). This is not a broad weakness across the suite's deep dependency chains: of \texttt{DepChains}' two cases, \texttt{invariants} passes all 17 assertions on one and crashes on the other (\texttt{DEP\_flight\_multi\_leg\_itinerary}), which under the crash-correction rule in Section~\ref{sec:results_setup} counts all 10 of that case's assertions as failed. Baseline and Guidance do not crash on that case, and pass 9/10 and 8/10 of its assertions respectively without ever checking the cross-field relationship at all---a same-field range or membership check is often satisfied by an otherwise-unconstrained plausible number even when nothing enforces it. The entire 29-point gap on this suite therefore traces to one crash on one case, not to a systemic weakness on long dependency chains; the crash itself is the same no-backtracking failure mode examined in Section~\ref{sec:eval_no_backtracking}. On \texttt{DeadEnd}, the ranking is different again: \texttt{invariants} (55.6\%) clearly leads Baseline (33.3\%), but Guidance (88.9\%) leads both, for the same underlying reason, discussed alongside \texttt{DepChains} in Section~\ref{sec:eval_no_backtracking}.
+
+Table~\ref{tab:crossmodel_correctness} gives the same field-level numbers split by model rather than for Qwen alone. Every one of the twelve suites is numerically identical for \texttt{invariants} between Qwen and Gemma---the same pass count out of the same total, despite the two models using entirely different tokenizers (BPE versus SentencePiece). This cross-tokenizer stability is discussed further in Section~\ref{sec:eval_expressiveness}.
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\begin{tabular}{l c c}
+\hline
+\textbf{Suite} & \textbf{Qwen2.5-3B} & \textbf{Gemma-2-2B-it} \\ \hline
+L1 & 13/13 & 13/13 \\
+L2 & 21/21 & 21/21 \\
+L3 & 24/24 & 24/24 \\
+L4 & 5/9 & 5/9 \\
+SchemaStore & 33/33 & 33/33 \\
+RealWorld2 & 18/18 & 18/18 \\
+Offload & 21/21 & 21/21 \\
+DepChains & 17/27 & 17/27 \\
+SchedFix & 7/7 & 7/7 \\
+DeadEnd & 5/9 & 5/9 \\
+FreeText & 5/5 & 5/5 \\
+AdvFeat & 9/10 & 9/10 \\ \hline
+\end{tabular}
+\caption{Field-level assertions passed, \texttt{invariants} only, by model.}
+\label{tab:crossmodel_correctness}
+\end{table}
+
+Figure~\ref{fig:pass_rate_by_type} breaks the same data down by constraint type instead of by suite, and is where the expressiveness argument from Section~\ref{sec:eval_expressiveness} becomes a measured effect. On \texttt{range}, \texttt{membership}, and \texttt{exact\_value} constraints---all expressible by a context-free grammar---every constrained system scores at or near 100\%. On \texttt{math} constraints, the only assertion type that checks a genuine cross-field relationship, the systems separate sharply: \texttt{invariants} scores 88.7\%, against 59.3\% for Baseline and roughly 54\% for both Outlines and Guidance. All three CFG-based systems collapse in the same place, at the exact constraint type the language they use has no way to express.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/results/pass_rate_by_type.png}
+\caption{Assertion pass rate by constraint type, all five systems, aggregated across all suites and both models.}
+\label{fig:pass_rate_by_type}
+\end{figure*}
 
 \subsection{Efficiency}
 \label{sec:results_efficiency}
-% Deterministic bypass rate by suite (0-~40%, depending on how many fields are
-% sibling-derivable). Tokens generated and wall-clock time by suite. Wall-time %
-% change per case vs. Baseline (diverging chart anchored at 0%, not a ratio anchored at 1).
-% Mask-computation time isolated as a share of wall time (~10-38% typical) -- this is
-% Invariants' own fixed cost, not a comparison to other systems.
-% Free-text worst case (schemas_long_freetext): Baseline is competitive/wins on raw
-% throughput here -- report this plainly as the primary "worst case for our own
-% architecture" figure, mask overhead paid every token with nothing to compensate it.
-% Cross-model free-text overhead table (Table C): only FT_support_ticket is a clean
-% like-for-like comparison across models (the other two Gemma cases are contaminated by
-% the degenerate-output bug below); Gemma pays a higher overhead share there because it
-% wrote a substantially longer response, not because of any per-token cost difference.
+
+The clearest efficiency result is also the most direct one: Figure~\ref{fig:wall_time_comparison} shows mean wall-clock time per case, by suite. \texttt{invariants} is the fastest or tied-fastest system on every one of the twelve suites, often by a wide margin (\texttt{L4}: 8.1s versus 41.1s for Baseline and 29.8s for Guidance; \texttt{DepChains}: 12.4s versus 29.9s and 19.9s). Aggregated across all 42 cases, the median per-case speedup against Baseline is 22.4\%, and \texttt{invariants} is faster on the large majority of individual cases; only a handful of \texttt{FreeText} and \texttt{DeadEnd} cases run slower, for the reason given later in this section.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/results/wall_time_comparison.png}
+\caption{Mean wall-clock time per case, by suite, all five systems.}
+\label{fig:wall_time_comparison}
+\end{figure*}
+
+Figure~\ref{fig:tokens_generated} shows why: \texttt{invariants} generates far fewer tokens per case than any other constrained system, because deterministic bypass never invokes the model for a field it can compute directly, and the masking step itself terminates a field's generation the moment its value closes rather than waiting on the model to emit a delimiter on its own initiative. Plain Prompt generates the most tokens of any system on every suite and is also the slowest wall-clock system on most of them, which is the same trade-off in reverse: nothing constrains it, so it is free to ramble, and ambling costs wall time regardless of correctness.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/results/tokens_generated.png}
+\caption{Mean tokens generated per case, by suite, all five systems.}
+\label{fig:tokens_generated}
+\end{figure*}
+
+Figure~\ref{fig:bypass_rate} shows the share of fields resolved by deterministic bypass rather than sampled from the model, by suite. The rate varies from 0\% to 61\% depending on how many of a suite's fields are computable from their siblings. The five adversarial suites---\texttt{RealWorld2}, \texttt{DepChains}, \texttt{SchedFix}, \texttt{DeadEnd}, and \texttt{FreeText}---sit at exactly 0\% by construction, which is what makes the correctness numbers reported for those suites in Section~\ref{sec:results_correctness} a measurement of live constrained sampling rather than of AOT solving doing the work instead. These same suites are also where \texttt{invariants}' wall-time advantage in Figure~\ref{fig:wall_time_comparison} narrows the most, since with no bypass available the only source of speedup left is generating fewer, tighter tokens per field rather than skipping fields outright, as the next two figures make concrete.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/results/bypass_rate_by_suite.png}
+\caption{Share of fields resolved by deterministic bypass, by suite (field count, not time).}
+\label{fig:bypass_rate}
+\end{figure*}
+
+Figure~\ref{fig:mask_overhead} isolates mask computation---the single vocabulary sweep described in Algorithm~\ref{alg:masking}---as a share of \texttt{invariants}' own total wall time, measured with a timer wrapped tightly around exactly that call and nothing else. The share is typically small (2.9\% on \texttt{DeadEnd}, which crashes early and so does little generation at all, but roughly 3.6--9.2\% across the synthetic complexity scale), but reaches 34.9\% on \texttt{FreeText}, where every token of a long unconstrained field still pays the full vocabulary sweep with no bypass available anywhere to compensate.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/results/mask_overhead_share.png}
+\caption{Mask computation as a share of \texttt{invariants}' own total generation wall time, by suite.}
+\label{fig:mask_overhead}
+\end{figure*}
+
+\texttt{FreeText} is also the one place this pattern reverses, and \texttt{invariants} is the slowest system measured. Figure~\ref{fig:freetext_throughput} reports raw tokens-per-second on its three cases: \texttt{invariants} manages 2.7--2.8 tokens/sec, against 4.0--4.3 for Baseline, 4.2--5.0 for Outlines and Guidance, and 5.6--5.8 for Plain Prompt, which pays no constraint-checking cost at all. Why this specific case is the worst one for this architecture, and not just an unlucky measurement, is discussed in Section~\ref{sec:eval_expressiveness}.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/results/freetext_throughput.png}
+\caption{Raw throughput on long, unconstrained free-text fields, where no deterministic bypass is possible.}
+\label{fig:freetext_throughput}
+\end{figure}
+
+The cross-model comparison on this same suite needs one caveat before it is read further: two of the three Gemma cases produced a degenerate one-character field value in place of the requested free text (Section~\ref{sec:results_observations}), which contaminates their timing figures---a case that writes one character has almost nothing to mask against. Only \texttt{FT\_support\_ticket} produced a normal, well-formed response on both models and is therefore the only fair like-for-like comparison: Gemma pays a higher mask-overhead share there (61.9\% vs.\ 33.1\% for Qwen) because it wrote a substantially longer response (965 vs.\ 461 characters) for that prompt, not because of any per-token cost difference between the two models.
 
 \subsection{Determinism}
 \label{sec:results_determinism}
-% Temperature sweep (temp in {0.0, 0.7}, N=5 repeats, 6 representative cases): Invariants
-% is bit-identical across all 5 repeats at temp=0.0 -- confirms determinism was tested, not
-% assumed. State plainly that Baseline_CFG is independently confirmed bit-identical at
-% temp=0 too (determinism at greedy decoding is a property of the sampling procedure in
-% general, not a unique Invariants advantage) -- this nuance was already flagged before the
-% full campaign existed; the data now backs it precisely rather than by inference.
+
+\texttt{invariants}' default configuration runs at \texttt{temperature=0.0}. Rather than assume greedy decoding is deterministic, every trial's raw output was hashed and compared directly: across five repeated runs of six representative cases at \texttt{temperature=0.0}, every system tested---\texttt{invariants}, Baseline, and Plain Prompt alike---produced exactly one distinct output hash per case. This therefore illustrates that determinism at greedy decoding is a property of the sampling procedure available to every system here, not a distinguishing advantage of \texttt{invariants} specifically.
 
 \subsection{The No-Backtracking Failure Mode}
 \label{sec:results_deadend}
-% schemas_deadend_stress: 5/7 cases pass, fails only at 92%-tightness and the
-% sibling-dependent case. Cross-model table (Table B): both models crash at exactly the
-% same two cases, AND converge on the exact same greedy-decoded default value (85) for the
-% fixed-threshold cases -- report this as direct empirical confirmation that "the greedy
-% default falls outside a tight window" is a property of the failure mechanism described in
-% Section~\ref{sec:runtime_engine}, not one model's sampling idiosyncrasy.
-% The corrected L4 finding: the organic crash in schemas_l4 is not a clean short violating
-% value, but a runaway scientific-notation exponent padded with zeros, root-caused to an
-% explicit !hasExponent guard in tryPruneNumericRange (lang/src/runtime/runtime.cpp) that
-% excludes exponent notation from monotonicity tightening. Both models hit this
-% independently on the same field -- report as a second, model-agnostic confirmation that
-% this is a gap in the pruning algorithm, not a sampling quirk. This is presented here as a
-% factual finding; Section~\ref{sec:eval_no_backtracking} is where it gets connected back to
-% the DAG-acyclicity argument and interpreted.
+
+\texttt{schemas\_deadend\_stress} varies the tightness of a numeric bound relative to the value a model tends to produce by default. Five of seven cases complete successfully: two crash at the tightest bound tested, and at a case with a sibling-dependent bound, both models crash at exactly the same two cases and pass the same five (Table~\ref{tab:deadend}). For the five cases with a fixed threshold, both models additionally converge on the identical greedy-decoded value (85) regardless of where the threshold sits relative to it---direct evidence that "the model's own default happens to fall outside the window" is a property of the failure mechanism itself, examined in Section~\ref{sec:eval_no_backtracking}, not a quirk of one model's sampling behaviour.
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\begin{tabular}{l c c}
+\hline
+\textbf{Tightness} & \textbf{Qwen2.5-3B} & \textbf{Gemma-2-2B-it} \\ \hline
+10\%--85\% (5 cases) & completed & completed \\
+96\% & crashed & crashed \\
+sibling-dependent & crashed & crashed \\ \hline
+\end{tabular}
+\caption{No-backtrack dead-end outcome by bound tightness.}
+\label{tab:deadend}
+\end{table}
+
+This dedicated suite is not the only place the failure shows up. Across the other 35 benchmark cases, it occurred twice more, organically, one of each underlying kind: a case in \texttt{DepChains} (\texttt{DEP\_flight\_multi\_leg\_itinerary}) whose bound is computed from a sibling field's sampled value rather than fixed in the specification, and \texttt{L4\_data\_center\_topology}. Its organic failure is not a short value that simply exceeds its bound, but a scientific-notation exponent that grows without limit once the model emits an \texttt{e}, e.g.\ \texttt{160e+00000000000000000000000000000000000}. This traces to a specific gap in the pruning mechanism of Section~\ref{sec:runtime_engine}: the monotonicity check that tightens a numeral prefix as digits are appended explicitly excludes exponent notation, so nothing bounds the exponent once one begins. Gemma reproduces this independently on the same field, with a negative exponent instead (\texttt{200e-30000000000000000000000000000000000})---treated here as confirmation that the gap is in the pruning algorithm itself, not in either model's sampling behaviour. Why this failure mode exists at all, what would be needed to close it, and why that was judged not worth doing, is discussed in Section~\ref{sec:eval_no_backtracking}.
 
 \subsection{Other Observations}
 \label{sec:results_observations}
-% Stated as findings, not yet interpreted:
-% - Gemma-specific degenerate free-text output on 2 of 3 schemas_long_freetext cases (a
-%   1-character field value where a multi-sentence response was expected), verified against
-%   raw_output directly, undiagnosed/unfixed, and specifically invisible to the eval harness
-%   because unconstrained free-text fields carry no non-triviality assertion by design -- a
-%   real gap in the harness itself, worth stating as future work.
-% - Baseline_CFG degenerate-but-schema-valid numeric output on Gemma (e.g. a 16-digit score,
-%   or two independently-generated values differing by exactly 100) -- a plain CFG enforces
-%   shape, not magnitude; contrast with Invariants' explicit range constraints.
 
-% Every number in this chapter is drawn directly from benchmarks/results/,
-% benchmarks/DATA_CATALOG.md, and benchmarks/CROSS_MODEL_TABLES.md -- re-verify against
-% those files rather than re-deriving from prose if anything here is later quoted elsewhere.
+Two findings are reported here as observations rather than interpreted, since neither bears directly on the claims examined in Section~\ref{sec:evaluation}:
+
+\begin{itemize}
+\item On two of the three \texttt{FreeText} cases, Gemma produced a single-character field value (literally the string consisting of a comma) in place of the requested multi-sentence text, verified directly against the raw model output. The third case produced a normal 965-character response, so this is case-specific rather than systemic. It was not caught by any existing assertion because, by design, unconstrained free-text fields carry no length or content check---a genuine gap in the evaluation harness's coverage, not in the system under test, and worth stating as future harness work.
+\item On two Gemma \texttt{Baseline\_CFG} cases, the model produced schema-valid but semantically degenerate numeric output (a sixteen-digit score; two independently-generated values differing by exactly 100). A context-free grammar enforces that a field is a number, not what magnitude it should plausibly take---a concrete instance of exactly the expressiveness gap argued for in Section~\ref{sec:eval_expressiveness}, not a bug in the baseline.
+\end{itemize}

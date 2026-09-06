@@ -4,7 +4,7 @@
 \subsection{Ethical Review}
 % No human subjects, no personal or sensitive data anywhere in the project: all evaluation
 % schemas are either synthetic or adapted from public production API/config specifications
-% (Kubernetes, Stripe, GitHub Actions, etc., already cited in Section~\ref{sec:eval_suites}), and
+% (Kubernetes, Stripe, GitHub Actions, etc., already cited in Section~\ref{sec:results_suites}), and
 % all models used are open-weights. Per the department's ethical consent guidelines
 % (http://www2.warwick.ac.uk/fac/sci/dcs/teaching/ethics/), state plainly that no formal ethical
 % approval was required, and why (no data collected from or about people at any stage).
@@ -13,7 +13,8 @@
 % Open-weights models throughout (Qwen2.5, Gemma-2, plus the open-source llama.cpp/Outlines/
 % Guidance stacks) chosen specifically for reproducibility and transparency -- carried forward
 % from the interim's stated principle (interim/chapters/conclusion.tex). Full source, commit
-% history (104 commits, Feb-Sep), and the 355-test suite are public on GitHub. The Nix flake pins
+% history (104 commits, Feb-Sep), and the 357-test suite are public on GitHub (verify this count
+% against a live `ctest` run before submission -- it should match Section V-D exactly). The Nix flake pins
 % exact toolchain versions, so the build is reproducible on another machine without version drift.
 
 \subsection{Attribution}
