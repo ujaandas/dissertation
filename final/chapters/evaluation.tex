@@ -3,56 +3,63 @@
 
 \subsection{Evaluation Methodology}
 \label{sec:eval_methodology}
-% Split into intrinsic and extrinsic evaluation.
-% Intrinsic: correctness of the compiler/runtime itself (355 unit tests, scheduler and
-% cycle-detection correctness, mask-timing overhead) -- properties of invariants as a system,
-% independent of any particular LLM.
-% Extrinsic: end-to-end generation quality against baselines, on the benchmark suites below --
-% properties of how well invariants actually steers a model in practice. Argue explicitly that
-% schema-conformance IS the downstream task for this use case (the "task" is producing a valid
-% API call / IaC config / tool-call payload), rather than apologising for the lack of a separate
-% ground-truth task benchmark -- addresses the "no true extrinsic eval" gap directly rather than
-% leaving it purely as a listed limitation.
+
+This evaluation is split into two halves, where intrinsic evaluation asks whether \texttt{invariants} is correct as a system in its own right, and extrinsic evaluation asks the practical question: does any of this actually help, measured by running real schemas through a real model and comparing against baselines that do not have this machinery.
+
+Sections~\ref{sec:eval_expressiveness}--\ref{sec:eval_intrinsic} cover the intrinsic side: what the language can express, how much of that the benchmark suite actually exercises, and the compiler and runtime test suite. Sections~\ref{sec:eval_suites} onward cover the extrinsic side: the benchmark schemas, the baselines compared against, and the results themselves.
 
 \subsection{Formal Expressiveness, Revisited}
 \label{sec:eval_expressiveness}
-% Extend Section~\ref{sec:formal_expressivity}'s non-context-freeness proof into an actual
-% comparison: where does invariants sit relative to other declarative constraint/schema
-% languages on expressiveness (JSON Schema, OpenAPI, XML Schema + Schematron, OCL)? Tie to the
-% Chomsky hierarchy explicitly. NOTE: user mentioned comparing against "other formal languages
-% like machine-b" -- clarify exactly what this refers to before drafting (a specific course
-% formalism? a named system in a paper?). Draft the general schema-language comparison in the
-% meantime since it doesn't depend on the answer.
-% This section answers examiner question (c) from the interim feedback more rigorously than the
-% worked example alone -- pairs with the real-world SchemaStore-derived benchmark schemas in
-% Section~\ref{sec:eval_suites} as evidence the expressiveness gap is practically relevant, not
-% just theoretically interesting.
+
+Section~\ref{sec:formal_expressivity} proved that \texttt{invariants} specifications can express relationships no context-free grammar can characterise. That result places a lower bound on where the language sits, but it says nothing about where it sits relative to the other declarative languages that occupy the same design space, or about why the language was not made more expressive still. Both questions matter for judging whether the trade-off was drawn in a sensible place.
+
+Purely structural schema languages --- JSON Schema and OpenAPI chief among them, since they are what the real-world schemas in Section~\ref{sec:eval_suites} were adapted from --- sit strictly below \texttt{invariants} on this axis. They can constrain a field's type, enumerate its legal values, and match it against a pattern, but they have no first-class way to state that one field's legal values depend on another's runtime value. Conditional composition (\texttt{if}/\texttt{then}/\texttt{else} schema branches) gets partway there for discrete cases, but never reaches genuine cross-field arithmetic. This is not a hypothetical gap: every real-world case adapted from SchemaStore into Section~\ref{sec:eval_suites} needed at least one relationship its source ecosystem's own schema language could not express natively, which is precisely why those specifications exist as external validation logic layered on top of the schema in practice, rather than inside it.
+
+At the other end, general-purpose formal specification languages are considerably \emph{more} expressive than \texttt{invariants}, not less. The B-method, and tools built around it such as Atelier B, specify a system's state and operations in full first-order logic and set theory, and verify correctness by discharging proof obligations --- showing, once, that every operation preserves the stated invariant for all reachable states. The Object Constraint Language plays a similar role over UML object models. Both can state essentially arbitrary relationships over a specification's data, well beyond anything \texttt{invariants} attempts.
+
+However, it is important to note that B's proof obligations are discharged \emph{offline}, once, and against a specification of a program whose behaviour is fully known in advance. That is to say, an interactive theorem prover is an acceptable tool because the proof only has to be done once, and can take as long as it needs. Nothing in this project's setting resembles that. What needs checking here is not a program but an output: a candidate field value proposed by a language model. There is no advance specification of what that model will produce for a prover to reason about --- only the concrete value it happens to propose at generation time, one candidate at a time. There is nothing fixed to verify ahead of time, so verification ahead of time is not on the table. The only place a constraint can be checked is at the moment a candidate value is proposed, inside the generation loop itself, which is exactly what Section~\ref{sec:bindings_and_orchestration}'s masking step does. And that placement imposes a huge latency cost, because whatever is checked there has to be checked in bounded time, so that means that every token, for a vocabulary of tens of thousands of candidates, since generation cannot pause for an interactive proof. Full first-order logic with set theory has no such bound in general.
 
 \subsection{Language and Compiler Coverage}
 \label{sec:eval_coverage}
-% A DSL feature-coverage matrix: which grammar construct (arrays, maps, nested specs,
-% implication, IN/NOT IN, deterministic bypass, cross-spec references) is exercised by which
-% benchmark suite. Pure documentation from the existing schema set -- no new runs needed.
-% Also the place to discuss what's NOT supported / what could be added: no recursive spec
-% references, no user-defined functions in expressions, no string-manipulation operators
-% (concat, length, regex), Number vs Integer but no explicit float-precision control. Frame as
-% "here's the coverage frontier and why it was drawn there" rather than just a limitations list.
+
+Section~\ref{sec:eval_expressiveness} argues for what the language can express in principle. It is a separate question how much of that is actually exercised by the 38 benchmark cases used in this evaluation, and the two do not fully coincide. Table~\ref{tab:dsl_coverage} breaks this down by grammar construct.
+
+\begin{table}[!t]
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{X c c}
+\hline
+\textbf{Construct} & \textbf{Bench.} & \textbf{Unit} \\ \hline
+Primitive types (Number/Integer/String/Boolean) & \checkmark & \checkmark \\
+Field-level bound constraints & \checkmark & \checkmark \\
+Cross-field invariants (arithmetic, comparison) & \checkmark & \checkmark \\
+Deterministic assignment / bypass & \checkmark & \checkmark \\
+Nested specification composition & \checkmark & \checkmark \\
+\texttt{Array<T>} (scalar element types) & \checkmark & \checkmark \\
+\texttt{Map<K, V>} & --- & \checkmark \\
+Set membership (\texttt{IN} / \texttt{NIN}) & \checkmark & \checkmark \\
+Implication (\texttt{->}) & \checkmark & \checkmark \\ \hline
+\end{tabularx}
+\caption{DSL feature coverage across the benchmark suite versus the compiler's own unit tests. \texttt{Array<T>}, set membership, and implication were closed gaps as of the \texttt{schemas\_advanced\_features} suite described below; \texttt{Map<K,V>} remains an open, deliberate limitation (Section~\ref{sec:eval_no_backtracking} does not apply to it --- there is no runtime representation for it to schedule around in the first place).}
+\label{tab:dsl_coverage}
+\end{table}
+
+The benchmark schemas make heavy use of nested specification composition --- \texttt{ServerBlade}, \texttt{NodeProfile}, \texttt{StorageProfile}, \texttt{VicePresident}, and similar custom spec-typed fields all appear across the suite --- and of course exercise field-level bounds and cross-field arithmetic invariants throughout, since deterministic bypass depends on the latter. Until late in this project, what the benchmark did not touch at all was \texttt{Array<T>}, \texttt{Map<K, V>}, set membership, or the implication operator, despite all four being part of the language described in Section~\ref{sec:dsl_grammar} and all four having dedicated unit test coverage in the compiler's own test suite (Section~\ref{sec:eval_intrinsic}). The \texttt{CloudProvision} worked example in Section~\ref{sec:worked_example} was a case in point: it centres on exactly a membership constraint and an implication, but it had only ever been traced by hand against the compiler and runtime directly, never run end-to-end against a live model.
+
+A dedicated suite, \texttt{schemas\_advanced\_features}, was built to close this gap directly rather than leave it stated as a limitation, and running it against a live model is precisely what surfaced four further genuine bugs beyond the three already discussed in Section~\ref{sec:eval_intrinsic}, none of which the unit suite had caught: the binder rejected an \texttt{Integer} field's \texttt{IN} against a literal list outright, because every numeric literal binds to \texttt{Number} regardless of how it was written, so an exact type match could never succeed --- meaning \texttt{CloudProvision} as written above did not actually compile before this was fixed; a standalone invariant's implication could be scheduled and its consequent checked before the field its antecedent depends on was ever assigned, silently never enforcing the rule, which is the shape fixed in Section~\ref{sec:dependency_analysis}'s fourth edge-construction case; \texttt{Modulo} parsed but had no evaluator case, throwing at runtime; and numeric membership against a computed array fell back to exact equality even for a partial value, hitting the same no-backtracking dead end as a tight numeric range (Section~\ref{sec:eval_no_backtracking}) via a different constraint shape. All four were fixed, not documented as known limitations, and \texttt{CloudProvision} now runs end-to-end against the live model correctly, including at the exact \texttt{total\_ram == 32} boundary. \texttt{Array<T>} generation itself required a further, separate fix --- the masking function had no dedicated structural logic for it at all, confirmed by a direct test showing 93,260 of roughly 150,000 vocabulary tokens passing completely unrestricted for an empty \texttt{Array<Integer>} buffer --- described in Section~\ref{sec:bindings_and_orchestration}. \texttt{Map<K,V>} is the one construct left deliberately out of scope: it has no literal expression syntax in the grammar at all, so a \texttt{Map}-typed field can be declared but never populated by anything in this system, a limitation of the language itself rather than something a benchmark schema could exercise around.
+
+This is a real gap, not a hedge. It means the correctness and efficiency numbers reported in Section~\ref{sec:eval_results} are strong evidence that \texttt{invariants} works for the constructs it actually tests --- bounds, arithmetic, and cross-spec composition --- but they say nothing directly about whether masking a live model against a set-membership or conditional constraint is as reliable in practice as masking it against a numeric bound. There is no reason to expect it would behave differently, since both are handled by the same partial-evaluation machinery described in Section~\ref{sec:runtime_engine}, but that is an expectation, not something this evaluation has measured. A benchmark suite built specifically around the array/map/membership/implication corner of the grammar is the natural next step, and is left as future work rather than something this evaluation claims to have covered.
+
+Separately from what the benchmark suite exercises, some things are simply not supported by the language at all: a specification cannot reference itself recursively, expressions have no user-defined functions, and there are no string-manipulation operators (concatenation, length, pattern matching). None of these came up as a limitation across the 38 benchmark schemas or the real-world specifications they were adapted from, which suggests the coverage frontier was drawn in a reasonable place for the kinds of structured outputs this project targets, though it is worth stating plainly rather than leaving implicit.
 
 \subsection{Intrinsic Correctness}
 \label{sec:eval_intrinsic}
-% 355 GoogleTest unit tests across lexer/parser/binder/dependency-analysis/runtime/evaluator,
-% verified passing (ran `ctest` directly: 355/355, 3.26s real time, as of the current commit).
-% Cite specific suites: DependencyAnalyzerSrcTest cycle-detection and nested-instantiation tests
-% are the ones directly backing the DAG-acyclicity and instancePrefix claims from Methodology.
-% The three real bugs the adversarial benchmark schemas caught during evaluation (not caught by
-% the unit suite): crash-aggregation in the metrics pipeline, unescaped control characters in
-% JSON string masking, a comma-in-free-text exit heuristic false-triggering mid-string. Frame
-% this as evidence the adversarial-suite-design methodology (Section~\ref{sec:eval_suites}) did
-% its job, not as an embarrassing admission -- this is citable "effective testing/validation
-% regime" content per the mark scheme.
-% Also: the scheduler fix (inline field-constraint edges, Section~\ref{sec:dependency_analysis})
-% regression-confirmed via schemas_scheduling_stress -- a deliberately constructed case, not
-% found by accident, showing the fix generalizes.
+
+The compiler and runtime are verified independently of any language model by a suite of 355 GoogleTest unit tests, spanning the lexer, parser, binder, dependency analyser, runtime evaluator, and scheduler --- all 355 currently pass. These are the tests directly backing claims made in the Methodology chapter rather than a general assertion of quality: the dependency analyser's own test suite, for instance, includes dedicated cases for cross-specification cycle detection and for correctly ordering assignments across deeply nested and repeated specification instantiation, which is exactly the \texttt{instancePrefix} re-qualification mechanism described in Section~\ref{sec:runtime_engine}.
+
+Unit testing exercises the compiler and runtime in isolation, though, and cannot catch failures that only appear once real model output is pushed through the live masking loop. Three such bugs were found this way, by the adversarial benchmark schemas rather than by chance: a metrics-aggregation bug that silently excluded crashed cases from the denominator of the field-level pass rate, letting a run with real failures still report full correctness; an unescaped-control-character bug in the JSON string masking path; and an exit heuristic that treated any comma inside a long free-text field as the end of that field, truncating values mid-sentence. None of these three were found by the unit suite, because none of them are properties of the compiler or runtime alone --- they only surface when unconstrained, adversarial model output is actually run through the full pipeline. That is precisely why the adversarial suites described in Section~\ref{sec:eval_suites} were built deliberately to fail in interesting ways rather than only to showcase cases \texttt{invariants} was expected to win on: finding these bugs is the suites doing their job, not a mark against the system.
+
+The dependency-scheduling fix discussed in Section~\ref{sec:dependency_analysis} --- adding edges from a field's own inline validation constraints to that field, not just from deterministic assignments --- was regression-confirmed the same way: \texttt{schemas\_scheduling\_stress} deliberately declares a field-owned constraint that references a sibling field declared later in the specification, the exact shape that exposed the original bug, to confirm the fix generalises rather than only patching the specific case that first revealed it.
 
 \subsection{Benchmark Suites and Baselines}
 \label{sec:eval_suites}
@@ -109,15 +116,30 @@
 
 \subsection{Revisiting the No-Backtracking Limitation}
 \label{sec:eval_no_backtracking}
-% This is where the trade-off acknowledged but not fully examined in the Methodology chapter gets
-% revisited with actual data: the DAG-acyclicity restriction (Section~\ref{sec:dependency_analysis}),
-% the numeric-range pruning discussion (Section~\ref{sec:runtime_engine}), and the masking loop's
-% termination case (Section~\ref{sec:bindings_and_orchestration}) are all the same underlying
-% limitation showing up in different places. schemas_deadend_stress gives the actual failure-rate-
-% vs-tightness curve. Close with the honest cost/benefit: building a solver or backtracking
-% decoder would fix this, but is a different research project (per the "out of scope by design"
-% argument already made in Methodology) -- state whether the observed failure rate is low enough
-% in practice to justify that scoping decision, or not.
+
+Section~\ref{sec:dependency_analysis} proved that the assignment dependency graph must be acyclic under the current execution model: for an edge $(u, v)$, field $v$'s value cannot be resolved until $u$'s is, so a cycle would require $t(u) < t(v)$ and $t(v) < t(u)$ simultaneously, which no total order admits. That proof is a statement about a specific execution model, not about cyclic constraints in general, and it is worth being precise about which part of the model is doing the work, since that is exactly what would have to change to lift the restriction.
+
+The contradiction follows from treating $t(v)$ as the moment field $v$'s value is committed to the output in a single left-to-right generation pass, with each field checked against the already-committed text of the fields before it. Nothing about a cyclic pair of constraints is inherently unsatisfiable; $A = B + 1$ and $B = A - 1$ have solutions. What is unsatisfiable is generating $A$ and $B$ \emph{sequentially}, each checked against a supposedly-already-known value of the other. The fix, then, is not to defeat the proof --- it still holds, for the model it describes --- but to stop treating a mutually-dependent group of fields as several sequential commitments in the first place, and instead treat the whole group as a single joint one.
+
+Concretely, this means identifying the strongly-connected components of the dependency graph, condensing each into a single node, and scheduling that condensation exactly as Section~\ref{sec:dependency_analysis} already schedules an acyclic graph. Any nontrivial component --- one containing an actual cycle, rather than a single field with no self-reference --- would need to be resolved as a unit rather than field by field. An external constraint solver such as Z3 is the natural tool for that: given the equations and comparisons relating the fields in one component, an SMT solver searches for a satisfying assignment to all of them at once, rather than committing to any one field before the others are known. Once such an assignment exists, every field in the component can be committed together, with no ordering between them left to argue about. In effect, this generalises the deterministic bypass mechanism from Section~\ref{sec:runtime_engine} --- which already computes one field directly once its prerequisites are resolved --- to a system of mutually-recursive fields solved together, rather than a single expression evaluated in isolation.
+
+That this is a natural extension does not make it a small one. Four separate problems stand between the idea and a working implementation, and each is a reason this was scoped out rather than attempted:
+
+\begin{itemize}
+\item \textbf{The running example is exactly the hard case for a solver.} \texttt{this.T == this.P * this.Q}, used throughout Section~\ref{sec:formal_expressivity} and Section~\ref{sec:dependency_analysis}, is nonlinear --- a product of two variables. SMT solvers are essentially complete for linear arithmetic; nonlinear arithmetic is handled heuristically, with no guarantee of finding a solution when one exists. A cyclic variant of this project's own headline constraint is precisely the case a solver is least equipped to handle cleanly.
+
+\item \textbf{Cyclic systems can be under-determined.} $A = B + 1$ and $B = A - 1$ admit infinitely many solutions, not one. Deterministic bypass today never faces this, because a single equality target is always exactly determining by construction. A solver-based approach would have to choose among possibly many valid models, with no obvious principle for which one is the ``right'' choice.
+
+\item \textbf{Not every field is formalisable.} An SMT solver has nothing meaningful to say about a free-text description. Any field entangled in a cycle with such a field would fall outside what this approach can resolve at all, which limits it to purely arithmetic or boolean cyclic components even in principle.
+
+\item \textbf{It reintroduces the latency problem this project exists to avoid.} Section~\ref{sec:architectural_overview} motivates the entire architecture as a way to avoid unpredictable-latency mechanisms in favour of bounded, per-token work. Solver calls are not bounded per-token work; in the worst case they are far more expensive than the vocabulary sweep in Algorithm~\ref{alg:masking}. Supporting cycles this way would not be the same system with an added feature --- it would trade away the fixed-cost guarantee for exactly the fields it applies to.
+\end{itemize}
+
+None of these four is fatal to the idea; they are the actual shape of the research project that lifting this restriction would become --- a project about coupling constraint solving to autoregressive generation, rather than the one this dissertation set out to answer.
+
+\texttt{schemas\_deadend\_stress} was built to measure how often the underlying failure actually fires in practice, rather than leaving it as the two anecdotes (\texttt{L4\_data\_center\_topology}, \texttt{DEP\_flight\_multi\_leg\_itinerary}) that first revealed it. Five of its seven cases fix a literal numeric threshold at increasing tightness (10\%, 30\%, 50\%, 70\%, and 85\% of the field's own range excluded) and all five complete successfully, because the model's own greedy-decoded default for this prompt is consistently a value that happens to already satisfy every one of them. A sixth, deliberately excluding that default (a threshold of 92 against an upper bound of 96, where the default is 85), reproduces the dead end directly: the model commits to a leading digit that cannot reach the required range under the field's own digit-count cap, and generation terminates with no valid continuation. A seventh, where the threshold is computed from a sibling field's sampled value rather than fixed in the specification, fails the same way regardless of tightness, since no threshold visible in the schema text exists for the pruner to reason about at all. The organic rate across the 36 non-adversarial benchmark cases was 2, both of that second kind.
+
+This is a more precise characterisation than "tight ranges fail": a fixed threshold only causes a problem once it excludes whatever the model would have produced unprompted, and a threshold that depends on another field's value causes one regardless of tightness, because it is invisible to the pruner in the first place. It also means not every instance of this failure needs the machinery in this section to fix. The numeric-membership pruning added in Section~\ref{sec:runtime_engine} --- extending prefix-compatibility from strings to numerals checked against a literal array --- eliminates the version of this failure that shows up as \texttt{IN} against a computed set entirely, with no solver involved, precisely because that shape's threshold set is fully known at generation time rather than depending on another field's runtime value. What remains genuinely out of reach without a solver is specifically the case where the bound itself is not yet known: a sibling-computed threshold, or the cyclic case this section is about. That residual case is rare enough in practice, and well enough understood mechanistically, that leaving it out of scope in favour of the fixed-cost guarantee argued for above still seems like the right trade-off --- but it is worth being explicit that this conclusion rests on a 2-in-36 organic rate on this benchmark, not on the failure being theoretically negligible.
 
 \subsection{Threats to Validity}
 \label{sec:eval_threats}
