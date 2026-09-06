@@ -1,0 +1,109 @@
+\section{Results}
+\label{sec:results}
+
+\subsection{Experimental Setup}
+\label{sec:results_setup}
+% Systems compared (5): Plain_Prompt (no grammar, the floor), Baseline_CFG (llama.cpp's own
+% GBNF grammar derived from JSON Schema, the CFG ceiling), Invariants, and two established
+% third-party constrained-decoding libraries, Outlines and Guidance -- addresses the
+% "internal ablation, not related-work comparison" gap. xgrammar deliberately excluded: same
+% theoretical CFG ceiling as GBNF, so it would only add a speed comparison, not a correctness
+% one -- state this reasoning explicitly.
+% Models (2), same quantization (Q4_K_M) for a controlled comparison: Qwen2.5-3B-Instruct
+% (BPE tokenizer, primary/full campaign) and Gemma-2-2B-it (SentencePiece tokenizer,
+% cross-model generalization check) -- both run through the identical suite set, harness,
+% and assertion definitions.
+% Suites (12), 92 cases per model: L1-L4 (synthetic complexity ladder: basic -> intermediate
+% -> advanced, escalating arithmetic/nesting), SchemaStore + RealWorld2 (adapted from real
+% production specs: GitHub Actions, Kubernetes, AWS, Stripe, GeoJSON, FedEx, Docker Compose,
+% GitHub branch protection -- each citing its real-world source), Offload (AOT constant-folding
+% specifically, kept separate from constrained-generation-accuracy claims), DepChains (deep
+% cross-field dependency chains, zero/low bypass by construction -- answers the cherry-picking
+% concern), SchedFix (regression test for the inline-field-constraint scheduling fix,
+% Section~\ref{sec:dependency_analysis}), and three deliberately adversarial suites: DeadEnd*
+% (numeric-range tightness vs. no-backtracking failure), FreeText* (long unconstrained fields,
+% worst case for the architecture), AdvFeat* (Array<T>/Map<K,V>/membership/implication --
+% closes the coverage gap identified in Section~\ref{sec:eval_coverage}; note Map<K,V> remains
+% unsupported by construction, not merely untested).
+% Metrics: field-level assertion pass rate (primary correctness metric, crash-corrected --
+% a crashed case counts every field as failed, not excluded from the denominator), case-level
+% success rate (secondary, stricter), assertion pass rate by constraint type (range/membership/
+% exact_value/math/json_parse), deterministic bypass rate (field-count share, not time),
+% tokens generated, wall-clock time, tokens/sec, mask-computation time isolated as its own
+% measurement via a fast --invariants-only run mode.
+% Cite: benchmarks/DATA_CATALOG.md and benchmarks/CROSS_MODEL_TABLES.md as the index of
+% every plot/table/dataset this chapter draws on; raw data in benchmarks/results/.
+
+\subsection{Correctness}
+\label{sec:results_correctness}
+% Headline figure: cross-model-averaged field-level pass rate by suite, all 5 systems
+% (promote over the Qwen-only version now that the cross-model data exists -- same story,
+% broader evidentiary base). Pair with the by-constraint-type breakdown: Baseline_CFG
+% collapses specifically on range/math/nonlinear constraints, while membership sits near
+% 100% for every system (expected -- a CFG enumerates membership choices natively; call
+% this out explicitly so it doesn't read as a wash).
+% Cross-model generalization table (Table A from CROSS_MODEL_TABLES.md): every one of the
+% 12 suites is numerically identical between Qwen and Gemma for Invariants -- lead with this
+% as the strongest single piece of generalization evidence in the campaign, and note the
+% mechanistic reason (the constraint-checking layer operates on decoded text, not tokenizer
+% internals) rather than leaving it as a bare coincidence.
+% One real, already-documented weakness to report plainly, not bury: DepChains, averaged
+% across both models, Guidance 85.2% vs Invariants 63.0% -- state it, do not explain it away
+% here (Evaluation is where this gets interpreted).
+
+\subsection{Efficiency}
+\label{sec:results_efficiency}
+% Deterministic bypass rate by suite (0-~40%, depending on how many fields are
+% sibling-derivable). Tokens generated and wall-clock time by suite. Wall-time %
+% change per case vs. Baseline (diverging chart anchored at 0%, not a ratio anchored at 1).
+% Mask-computation time isolated as a share of wall time (~10-38% typical) -- this is
+% Invariants' own fixed cost, not a comparison to other systems.
+% Free-text worst case (schemas_long_freetext): Baseline is competitive/wins on raw
+% throughput here -- report this plainly as the primary "worst case for our own
+% architecture" figure, mask overhead paid every token with nothing to compensate it.
+% Cross-model free-text overhead table (Table C): only FT_support_ticket is a clean
+% like-for-like comparison across models (the other two Gemma cases are contaminated by
+% the degenerate-output bug below); Gemma pays a higher overhead share there because it
+% wrote a substantially longer response, not because of any per-token cost difference.
+
+\subsection{Determinism}
+\label{sec:results_determinism}
+% Temperature sweep (temp in {0.0, 0.7}, N=5 repeats, 6 representative cases): Invariants
+% is bit-identical across all 5 repeats at temp=0.0 -- confirms determinism was tested, not
+% assumed. State plainly that Baseline_CFG is independently confirmed bit-identical at
+% temp=0 too (determinism at greedy decoding is a property of the sampling procedure in
+% general, not a unique Invariants advantage) -- this nuance was already flagged before the
+% full campaign existed; the data now backs it precisely rather than by inference.
+
+\subsection{The No-Backtracking Failure Mode}
+\label{sec:results_deadend}
+% schemas_deadend_stress: 5/7 cases pass, fails only at 92%-tightness and the
+% sibling-dependent case. Cross-model table (Table B): both models crash at exactly the
+% same two cases, AND converge on the exact same greedy-decoded default value (85) for the
+% fixed-threshold cases -- report this as direct empirical confirmation that "the greedy
+% default falls outside a tight window" is a property of the failure mechanism described in
+% Section~\ref{sec:runtime_engine}, not one model's sampling idiosyncrasy.
+% The corrected L4 finding: the organic crash in schemas_l4 is not a clean short violating
+% value, but a runaway scientific-notation exponent padded with zeros, root-caused to an
+% explicit !hasExponent guard in tryPruneNumericRange (lang/src/runtime/runtime.cpp) that
+% excludes exponent notation from monotonicity tightening. Both models hit this
+% independently on the same field -- report as a second, model-agnostic confirmation that
+% this is a gap in the pruning algorithm, not a sampling quirk. This is presented here as a
+% factual finding; Section~\ref{sec:eval_no_backtracking} is where it gets connected back to
+% the DAG-acyclicity argument and interpreted.
+
+\subsection{Other Observations}
+\label{sec:results_observations}
+% Stated as findings, not yet interpreted:
+% - Gemma-specific degenerate free-text output on 2 of 3 schemas_long_freetext cases (a
+%   1-character field value where a multi-sentence response was expected), verified against
+%   raw_output directly, undiagnosed/unfixed, and specifically invisible to the eval harness
+%   because unconstrained free-text fields carry no non-triviality assertion by design -- a
+%   real gap in the harness itself, worth stating as future work.
+% - Baseline_CFG degenerate-but-schema-valid numeric output on Gemma (e.g. a 16-digit score,
+%   or two independently-generated values differing by exactly 100) -- a plain CFG enforces
+%   shape, not magnitude; contrast with Invariants' explicit range constraints.
+
+% Every number in this chapter is drawn directly from benchmarks/results/,
+% benchmarks/DATA_CATALOG.md, and benchmarks/CROSS_MODEL_TABLES.md -- re-verify against
+% those files rather than re-deriving from prose if anything here is later quoted elsewhere.
