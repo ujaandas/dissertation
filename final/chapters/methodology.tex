@@ -168,7 +168,7 @@ comparison    = membership,
                   membership } ;
 
 membership    = term,
-                [ ( "in" | "not", "in" ), 
+                [ ( "IN" | "NIN" ),
                   term ] ;
 
 term          = factor,
@@ -231,7 +231,7 @@ Expressions are side-effect-free and operate over values in the current specific
 2  & \texttt{!}, \texttt{-} & R & Logical NOT, unary negation \\
 3  & \texttt{*}, \texttt{/}, \texttt{\%} & L & Multiplicative arithmetic \\
 4  & \texttt{+}, \texttt{-} & L & Additive arithmetic \\
-5  & \texttt{in}, \texttt{not in} & -- & Collection membership \\
+5  & \texttt{IN}, \texttt{NIN} & -- & Collection membership \\
 6  & \texttt{<}, \texttt{<=}, \texttt{>}, \texttt{>=} & L & Relational ordering \\
 7  & \texttt{==}, \texttt{!=} & L & Value equality \\
 8  & \texttt{\&\&} & L & Short-circuit conjunction \\
@@ -411,11 +411,13 @@ The topological ordering determines when fields can be evaluated, but constraint
 
 \paragraph{Selective Edge Construction}
 
-Not all constraints introduce dependencies between fields. For instance, a constraint appearing in a standalone \texttt{invariant} block, such as \texttt{this.A < this.B}, requires both \texttt{A} and \texttt{B} to be available before the predicate can be evaluated, but it does not impose an ordering between them, and it is not owned by either field. Such constraints therefore do not contribute edges to the dependency graph; instead, they are attached to whichever referenced field is scheduled latest, as described below.
+Not all constraints introduce dependencies between fields. For instance, a constraint appearing in a standalone \texttt{invariant} block, such as \texttt{this.A < this.B}, requires both \texttt{A} and \texttt{B} to be available before the predicate can be evaluated, but it does not impose an ordering between them, and it is not owned by either field. In general, such constraints therefore do not contribute edges to the dependency graph; instead, they are attached to whichever referenced field is scheduled latest, as described below\footnote{One shape of invariant is a deliberate exception to this general rule, discussed after the field-owned case.}.
 
 The semantic binding phase conservatively marks constraints for which deterministic assignment may be possible, as described in Section~\ref{sec:semantic_binding}. The dependency analysis uses this classification to determine whether the constraint should introduce directed dependencies for the purpose of value computation.
 
 A constraint written inside a field's own constraint block, such as \texttt{field b: Integer \{ value >= this.a; \}}, is treated differently, since it is owned by the field it is declared on. Although the constraint does not compute \texttt{b}'s value, \texttt{b} must still be scheduled after every field it references, so that the constraint can be evaluated once \texttt{b} itself has been generated. The dependency analysis therefore adds directed edges from the referenced fields to the owning field for this class of constraint as well, even though the target is not deterministically assigned.
+
+The only exception to the above rule is the implication. \texttt{this.A -> this.B}, such as \texttt{tier\_check} in the worked example of Section~\ref{sec:worked_example} (\texttt{this.total\_ram > 32 -> this.tier == "enterprise"}), is an invariant, but unlike a symmetric comparison such as \texttt{this.A < this.B} it has a genuine direction. Here, the antecedent is a precondition that must be known before the consequent can be meaningfully checked at all. Attaching the whole constraint to whichever field happens to be scheduled latest, as the general rule for invariants does, is not sufficient here --- if the consequent's field carried no other incoming edges of its own, nothing would stop it from being scheduled, and the validation attached to it, before the antecedent's field was ever assigned, so the implication would be checked against an unassigned value and silently never enforced. The dependency analysis therefore treats an implication as a fourth, distinct case: it adds directed edges from every field referenced in the antecedent to every field referenced in the consequent, guaranteeing the antecedent's fields are always resolved first regardless of what other edges either side happens to have. This is exactly what guarantees, in the worked example below, that \texttt{total\_ram} is always resolved before \texttt{tier} is masked against it.
 
 For a constraint such as $A = B + 5$, the compiler identifies $A$ as a target that can be computed from its prerequisites. The dependency analysis therefore adds directed edges from the referenced fields to the target field.
 
@@ -581,6 +583,8 @@ Figure~\ref{fig:numeric_pruning} shows why this matters: appending a digit only 
 \label{fig:numeric_pruning}
 \end{figure}
 
+Numeric membership --- \texttt{value IN} against an array, as opposed to a fixed threshold --- is a separate case from the range pruning above, and does admit a prefix treatment, by the same logic as the string case rather than the monotonicity argument just given. Since digits already typed can never be rewritten, a partial numeral is only still viable if it is a prefix of at least one array element's own decimal representation. The runtime checks exactly this, formatting each element of the array as the digit sequence it would be typed as and comparing it against the prefix typed so far. This is what allows \texttt{instance\_count}'s \texttt{value IN [1, 2, 4, 8]} in the worked example of Section~\ref{sec:worked_example} to reject a value like \texttt{5} the moment its only digit is typed, rather than only once it closes: \texttt{5} is not a prefix of \texttt{1}, \texttt{2}, \texttt{4}, or \texttt{8}, so no completion of it could ever be a member of the array. The same reasoning also rules out a numeral's leading sign whenever every element of the array is non-negative, before a single digit has even been typed. What this does not cover is a membership check against a bound that is itself only known at generation time rather than fixed in the specification --- \texttt{value >= this.sibling + 5}, say --- since there the threshold cannot be read off the array literal in advance; that shape falls back to the range-pruning treatment above, with the same limits.
+
 Pruning is not the only thing standing between a bad number and the output, though. Once a field's value closes, its complete text is checked once more, in full, before it is committed --- so even a value that pruning could not rule out early is still caught at that point if it turns out to violate the constraint, and nothing invalid is ever silently accepted. What pruning actually buys is earliness: without it, that same violation would only surface once the number had already run to completion, by which point the field's entire generation has been spent on a value that was never going to be usable. With it, the offending token is rejected the moment it is proposed, rather than several digits later.
 
 Either way, once a violation is caught, there is nothing to be done about it beyond stopping. This is the same acyclicity problem from Section~\ref{sec:dependency_analysis} showing up again at the level of a single field rather than a whole graph: because nothing can ever be undone once committed, catching a bad value earlier does not make it fixable, it just makes the failure cheaper. Section~\ref{sec:eval_no_backtracking} comes back to how often that happens in practice.
@@ -597,6 +601,8 @@ While a field is being generated, the driver keeps a running buffer of the token
 The generation loop is what actually ties the compile-time schedule (Section~\ref{sec:dependency_analysis}) and the runtime (Section~\ref{sec:runtime_engine}) together. It runs from the Python side, but every constraint-related decision is delegated to the runtime across a thin native interface. For each field in the execution schedule, the driver first asks the runtime whether that field is deterministically computable given the values resolved so far. If it is, the runtime returns the computed value directly and the driver appends it to the output without invoking the language model at all. Otherwise, the driver enters a sampling loop: at each step, the model's candidate tokens are masked against the active field's constraints, a token is sampled from the surviving distribution, and the result is appended to the field's buffer; this repeats until a structural boundary---a delimiter such as a closing quote or a comma---signals that the field's value is complete, at which point the buffer's contents are committed to the runtime and the loop advances to the next field.\footnote{The current implementation targets JSON output specifically, so these are JSON's delimiters; the structural checks in the masking step below are likewise JSON's. Targeting another output format would mean swapping in that format's structural rules at this layer, not redesigning the layers around it.}
 
 The masking step runs over the entire vocabulary at every step, where each candidate token is checked in two passes, cheapest first. A "structural" first pass asks whether appending the candidate could still form a legal partial value of the right type at all---a string's quotes and escapes are still well-formed, say, or a numeral's digits still parse as a legal partial JSON number---independent of anything the specification actually says. Only candidates that pass this go on to the second, "semantic" pass, which asks the same partial-evaluation question from Section~\ref{sec:runtime_engine}: is this still consistent with the constraints on the active field, complete or not. Checking structure first means the more expensive constraint evaluation only ever runs on candidates that could plausibly have been legal in the first place. Algorithm~\ref{alg:masking} lays this out, such that anything not in the surviving set has its probability set to $-\infty$ before sampling.
+
+What counts as structurally valid is defined per base type. \texttt{String}, \texttt{Integer}, \texttt{Number}, and \texttt{Boolean} each have a dedicated check --- quote/escape tracking for strings, JSON numeral grammar for the two numeric types, and a fixed-string prefix check for booleans. \texttt{Array<T>} for a scalar builtin \texttt{T} is checked the same way, one level up: the structural pass tracks bracket depth and comma-separated element boundaries, and validates each element's own text against \texttt{T}'s structural check as it is typed, so a candidate can only extend an array with another well-formed \texttt{T} in the right position. \footnote{Currently, \texttt{Map<K, V>} has no structural check at all, because it has no runtime representation to check against in the first place: there is no map-literal expression in the grammar of Section~\ref{sec:grammar_def}, so a \texttt{Map}-typed field can be declared but never populated, deterministically or otherwise, by anything this layer or the runtime can act on. A specification containing a \texttt{Map}-typed field that the model must generate freely is, at present, a specification the system cannot actually satisfy. This is because for now, most real-examples don't rely or use maps, so they can safely be considered an afterthought or "nice-to-have" instead of core primitive.}
 
 \begin{algorithm}[t]
 \small
@@ -639,7 +645,7 @@ spec CloudProvision {
         value >= 8;
     }
     field instance_count: Integer {
-        value in [1, 2, 4, 8];
+        value IN [1, 2, 4, 8];
     }
     field total_ram: Integer { }
 
@@ -649,7 +655,7 @@ spec CloudProvision {
     }
 
     field tier: String {
-        value in ["standard", "enterprise"];
+        value IN ["standard", "enterprise"];
     }
 
     invariant tier_check {
@@ -685,7 +691,7 @@ Figure~\ref{fig:worked_example} lays this timeline out: two fields sampled under
   \draw[arr] (f3) -- (f4);
 
   \node[font=\scriptsize, below=2mm of f1] {\texttt{value} $\ge 8$};
-  \node[font=\scriptsize, align=center, below=2mm of f2] {\texttt{value in}\\\texttt{[1,2,4,8]}};
+  \node[font=\scriptsize, align=center, below=2mm of f2] {\texttt{value IN}\\\texttt{[1,2,4,8]}};
   \node[font=\scriptsize, align=center, below=2mm of f3] {\texttt{= base\_ram *}\\\texttt{instance\_count}};
   \node[font=\scriptsize, align=center, below=2mm of f4] {\texttt{total\_ram > 32}\\$\rightarrow$ \texttt{enterprise}};
 
