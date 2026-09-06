@@ -4,35 +4,131 @@
 \subsection{Evaluation Methodology}
 \label{sec:eval_methodology}
 % Split into intrinsic and extrinsic evaluation.
-% Intrinsic: correctness of the compiler/runtime itself (unit test suite, scheduler and cycle-detection
-% correctness, mask-timing overhead) -- properties of invariants as a system, independent of any
-% particular LLM.
+% Intrinsic: correctness of the compiler/runtime itself (355 unit tests, scheduler and
+% cycle-detection correctness, mask-timing overhead) -- properties of invariants as a system,
+% independent of any particular LLM.
 % Extrinsic: end-to-end generation quality against baselines, on the benchmark suites below --
-% properties of how well invariants actually steers a model in practice.
+% properties of how well invariants actually steers a model in practice. Argue explicitly that
+% schema-conformance IS the downstream task for this use case (the "task" is producing a valid
+% API call / IaC config / tool-call payload), rather than apologising for the lack of a separate
+% ground-truth task benchmark -- addresses the "no true extrinsic eval" gap directly rather than
+% leaving it purely as a listed limitation.
+
+\subsection{Formal Expressiveness, Revisited}
+\label{sec:eval_expressiveness}
+% Extend Section~\ref{sec:formal_expressivity}'s non-context-freeness proof into an actual
+% comparison: where does invariants sit relative to other declarative constraint/schema
+% languages on expressiveness (JSON Schema, OpenAPI, XML Schema + Schematron, OCL)? Tie to the
+% Chomsky hierarchy explicitly. NOTE: user mentioned comparing against "other formal languages
+% like machine-b" -- clarify exactly what this refers to before drafting (a specific course
+% formalism? a named system in a paper?). Draft the general schema-language comparison in the
+% meantime since it doesn't depend on the answer.
+% This section answers examiner question (c) from the interim feedback more rigorously than the
+% worked example alone -- pairs with the real-world SchemaStore-derived benchmark schemas in
+% Section~\ref{sec:eval_suites} as evidence the expressiveness gap is practically relevant, not
+% just theoretically interesting.
+
+\subsection{Language and Compiler Coverage}
+\label{sec:eval_coverage}
+% A DSL feature-coverage matrix: which grammar construct (arrays, maps, nested specs,
+% implication, IN/NOT IN, deterministic bypass, cross-spec references) is exercised by which
+% benchmark suite. Pure documentation from the existing schema set -- no new runs needed.
+% Also the place to discuss what's NOT supported / what could be added: no recursive spec
+% references, no user-defined functions in expressions, no string-manipulation operators
+% (concat, length, regex), Number vs Integer but no explicit float-precision control. Frame as
+% "here's the coverage frontier and why it was drawn there" rather than just a limitations list.
+
+\subsection{Intrinsic Correctness}
+\label{sec:eval_intrinsic}
+% 355 GoogleTest unit tests across lexer/parser/binder/dependency-analysis/runtime/evaluator,
+% verified passing (ran `ctest` directly: 355/355, 3.26s real time, as of the current commit).
+% Cite specific suites: DependencyAnalyzerSrcTest cycle-detection and nested-instantiation tests
+% are the ones directly backing the DAG-acyclicity and instancePrefix claims from Methodology.
+% The three real bugs the adversarial benchmark schemas caught during evaluation (not caught by
+% the unit suite): crash-aggregation in the metrics pipeline, unescaped control characters in
+% JSON string masking, a comma-in-free-text exit heuristic false-triggering mid-string. Frame
+% this as evidence the adversarial-suite-design methodology (Section~\ref{sec:eval_suites}) did
+% its job, not as an embarrassing admission -- this is citable "effective testing/validation
+% regime" content per the mark scheme.
+% Also: the scheduler fix (inline field-constraint edges, Section~\ref{sec:dependency_analysis})
+% regression-confirmed via schemas_scheduling_stress -- a deliberately constructed case, not
+% found by accident, showing the fix generalizes.
 
 \subsection{Benchmark Suites and Baselines}
 \label{sec:eval_suites}
 % Synthetic complexity ladder (single-field bounds -> arithmetic cascades -> nested/multi-spec ->
-% deep dependency chains), plus schemas adapted from real production specs (chosen for external
-% validity, not just synthetic stress-testing).
-% Also include schemas designed specifically to surface failure modes (tight numeric ranges, long
-% unconstrained free text, deliberately adversarial scheduling) rather than only cases invariants is
-% expected to win on.
-% Baselines: grammar-constrained decoding (the ceiling for what a CFG can express) and unconstrained
-% prompting (the floor). Justify why xgrammar etc. were not separately benchmarked (same theoretical
-% ceiling as GBNF; only relevant for a speed comparison, not a correctness one).
+% deep dependency chains), plus schemas adapted from real production specs (GitHub Actions,
+% Kubernetes container resources, AWS Auto Scaling, Stripe Invoice, GeoJSON, FedEx dimensional
+% weight, Docker Compose, AWS RDS autoscaling, GitHub branch protection -- chosen for external
+% validity, not just synthetic stress-testing, and each citing its real-world source).
+% Also schemas designed specifically to surface failure modes rather than only cases invariants
+% is expected to win on: schemas_deadend_stress (varying numeric-range tightness against typical
+% model output, characterizing the no-backtracking failure rate -- not just "narrow ranges fail"
+% but specifically "a threshold that excludes the model's own greedy-decoded default digit
+% sequence"), schemas_long_freetext (worst case for the architecture: mask overhead paid every
+% token, no bypass available -- Invariants is honestly the slowest system here, say so),
+% schemas_offload_showcase (tests AOT constant-folding specifically, kept separate from
+% constrained-generation-accuracy claims to avoid the cherry-picking objection below).
+% Explicit self-critique to narrate: early L2/L4 schemas had 4-6 of 7-9 fields as deterministic
+% rollups a real schema author wouldn't route through an LLM at all -- audited, confirmed, and
+% answered by adding schemas_dependency_chains and schemas_realworld2 (zero or low bypass rate by
+% construction) plus reporting bypass rate as its own transparent column everywhere rather than
+% letting it stay an inferred number. This self-correction is itself a result worth narrating,
+% not something to hide.
+% Baselines: Baseline_CFG (llama.cpp's own GBNF grammar from JSON Schema -- the ceiling for what
+% a CFG can express), Plain_Prompt (no grammar at all -- the floor; failed essentially every case,
+% often via max_tokens exhaustion or fabricated field names, a qualitatively different failure
+% mode from Baseline_CFG's "right structure, wrong semantics"), and as of tonight, Outlines and
+% Guidance as established third-party constrained-decoding libraries -- addresses the "internal
+% ablation, not related-work comparison" gap directly. xgrammar deliberately not added: same
+% theoretical CFG ceiling as GBNF, so it adds nothing to the correctness argument (only a speed
+% comparison, which is not this project's core claim) -- state this reasoning explicitly rather
+% than silently omitting it.
 
 \subsection{Results}
 \label{sec:eval_results}
-% Field-level assertion pass rate (by suite and by constraint type), deterministic bypass rate,
-% tokens generated, wall-clock time, masking overhead as its own isolated measurement.
+% Field-level assertion pass rate (by suite and by constraint type: range/membership/exact_value/
+% math/json_parse -- chosen because it visualises the CFG-expressiveness ceiling directly, with
+% Baseline_CFG collapsing exactly on range/math/nonlinear constraints), deterministic bypass rate
+% per suite, tokens generated, wall-clock time, tokens/sec, mask-computation time isolated as its
+% own measurement (~50-60ms/call over full vocab, via a fast --invariants-only path).
+% Follow the 2019-dissertation pattern noted in conversation: multi-panel comparison figures +
+% one closing summary table distilling the chapter's headline numbers.
+% Pull final numbers fresh from llm/benchmarks/results/ rather than any previously-quoted
+% mid-campaign snapshot.
+
+\subsection{Cross-Model Generalization}
+\label{sec:eval_crossmodel}
+% Gemma-2-2B-it results (SentencePiece tokenizer, different architecture family from
+% Qwen2.5-3B-Instruct's BPE tokenizer -- a genuinely different code path through the tokenizer-
+% boundary handling described in Section~\ref{sec:bindings_and_orchestration}, not just different
+% weights). If results confirm the Qwen story: short confirmatory section. If they complicate it
+% (e.g. different failure rate on dead-end stress due to different default-digit-sequence
+% behaviour): that's more interesting, not less -- give it more space, tie back to the mechanism
+% characterization in Section~\ref{sec:eval_no_backtracking}.
 
 \subsection{Revisiting the No-Backtracking Limitation}
 \label{sec:eval_no_backtracking}
 % This is where the trade-off acknowledged but not fully examined in the Methodology chapter gets
 % revisited with actual data: the DAG-acyclicity restriction (Section~\ref{sec:dependency_analysis}),
-% the gaps in numeric-range pruning (Section~\ref{sec:runtime_engine}), and the masking loop's
+% the numeric-range pruning discussion (Section~\ref{sec:runtime_engine}), and the masking loop's
 % termination case (Section~\ref{sec:bindings_and_orchestration}) are all the same underlying
-% limitation showing up in different places. How often does it actually get hit in practice, under
-% what conditions, and what would it take to fix properly (an external solver, or a backtracking
-% generation scheme) -- and is that worth the added cost.
+% limitation showing up in different places. schemas_deadend_stress gives the actual failure-rate-
+% vs-tightness curve. Close with the honest cost/benefit: building a solver or backtracking
+% decoder would fix this, but is a different research project (per the "out of scope by design"
+% argument already made in Methodology) -- state whether the observed failure rate is low enough
+% in practice to justify that scoping decision, or not.
+
+\subsection{Threats to Validity}
+\label{sec:eval_threats}
+% Own these directly rather than let an examiner find them first:
+% - Free-text content quality (coherence, factuality) never scored, only structural fields --
+%   stated as a deliberate scope boundary, not an oversight.
+% - Schema-conformance as the extrinsic task: argued in Section~\ref{sec:eval_methodology}, but
+%   acknowledge it's not a benchmark with independently-sourced ground truth in the NLP sense.
+% - Model generalization: now backed by Section~\ref{sec:eval_crossmodel} rather than resting on
+%   a single model -- adjust this paragraph's confidence level based on what that section found.
+% - Single hardware/quantization point (q4_k_m) -- overhead numbers may not hold at other
+%   quantization levels; flagged, not measured.
+% - Greedy decoding (temp=0) is the primary reported configuration; the temperature sweep
+%   (Section~\ref{sec:eval_results}) is a supplementary check, not an exhaustive sampling study.

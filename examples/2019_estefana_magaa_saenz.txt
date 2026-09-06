@@ -1,0 +1,3742 @@
+Distance-based Similarity Measures to Improve the quality of the
+
+                      Recommendations
+
+
+
+                               by
+
+                Marı́a Estefanı́a Magaña Sáenz
+
+
+
+                         Supervised by
+
+                      Dr. Paolo Turrini
+
+
+
+
+               Department of Computer Science
+
+                     University of Warwick
+
+                       September 2019
+Abstract
+
+Recommender Systems have proven to be a powerful tool to help the online
+user to deal with information overload and provide personalized suggestions.
+Collaborative Filtering is the most successful and commonly used recommen-
+dation approach. However, this method suffers some shortcomings, such as the
+cold-start problem and scalability. These issues represent a significant limita-
+tion on the performance of the recommender algorithm, leading to a decrease
+in users’ satisfaction. Therefore, there is particular importance on the design
+of Collaborative Filtering algorithms that can deal with extensive and dynamic
+datasets, and are able to provide excellent precision to users with a low number
+of votes.
+
+    We propose a novel recommendation algorithm that combines the scalability
+and sparseness reduction of k-means-like clustering algorithms, the simplicity
+and intuitiveness of memory-based Collaborative Filtering techniques, and the
+power to overcome cold-start conditions of a state-of-the-art similarity measure,
+PIP. Our cluster-based PIP Collaborative Filtering approach can overcome scal-
+ability and cold-start issues simultaneously. We validate the effectiveness of
+our algorithm by implementing several off-line experiments on a publicly avail-
+able and one of the most popular datasets in the Recommender Systems field,
+MovieLens 1M. When comparing with the best-performing basic Collaborative
+Filtering approaches, the cluster-based PIP Collaborative Filtering algorithm
+proved to have an improvement of 5.7% on the recommendation accuracy, eight
+times higher precision levels and 3.7 times higher recall levels. Additionally,
+the runtime performance was reduced in 99%, showing the scalability of our
+approach.
+
+
+
+
+                                       ii
+Acknowledgements
+
+I am deeply grateful to my supervisor, Dr. Paolo Turrini, for his support and
+invaluable guidance throughout the development of this work.
+
+
+
+
+                                     iii
+Declarations
+
+I declare that this thesis has been composed solely by myself and that it has
+not been submitted, in whole or in part, in any previous application for de-
+gree. Except where states otherwise by reference or acknowledgment, the work
+presented is entirely my own.
+
+
+
+
+                                     iv
+Abbreviations
+
+ACOS                                 Adjusted Cosine
+CB                                     Content-Based
+CF                             Collaborative Filtering
+COR                  Pearson’s Correlation Coefficient
+COS                                            Cosine
+CPC                Constrained Pearson’s Correlation
+DF                             Demographic Filtering
+HF                                   Hybrid Filtering
+JMSD                 Jaccard-Mean Squared Distance
+KA        Kaufman and Rouseeaw Centres Initialisation
+KB                                  Knowledge-based
+KNN                             K-nearest Neighbours
+MAE                             Mean Absolute Error
+ML1M                                   MovieLens 1M
+PIP                     Proximity-Impact-Popularity
+RSs                            Recommender Systems
+SRC                     Spearman’s Rank Correlation
+
+
+
+
+               v
+Contents
+
+Abstract                                                                          ii
+
+Acknowledgements                                                                 iii
+
+Declarations                                                                     iv
+
+Abbreviations                                                                     v
+
+List of Figures                                                                 viii
+
+List of Tables                                                                   ix
+
+1 Introduction                                                                    1
+  1.1 Motivation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .      1
+  1.2 Problem Statement . . . . . . . . . . . . . . . . . . . . . . . . . .       2
+  1.3 Aim and Objective . . . . . . . . . . . . . . . . . . . . . . . . . .       3
+
+2 Background                                                                      4
+  2.1 Recommendation Systems . . . . . . . . . . . . . . . . . . . . . .          4
+      2.1.1 Memory-based Collaborative Filtering . . . . . . . . . . .            5
+      2.1.2 Model-based Collaborative Filtering . . . . . . . . . . . .           6
+      2.1.3 Collaborative Filtering Limitations . . . . . . . . . . . . .         7
+      2.1.4 Other Recommendation Techniques . . . . . . . . . . . .               8
+  2.2 K-Nearest Neighbour Algorithm . . . . . . . . . . . . . . . . . .           9
+      2.2.1 Similarity Measures . . . . . . . . . . . . . . . . . . . . .        10
+      2.2.2 Approaches to Cold-start Problems . . . . . . . . . . . . .          11
+      2.2.3 Example Scenario . . . . . . . . . . . . . . . . . . . . . .         13
+  2.3 Clustering Analysis . . . . . . . . . . . . . . . . . . . . . . . . . .    15
+      2.3.1 K-means . . . . . . . . . . . . . . . . . . . . . . . . . . . .      16
+      2.3.2 Alternative to K-means . . . . . . . . . . . . . . . . . . .         17
+
+3 Algorithm Design                                                          19
+  3.1 System Architecture . . . . . . . . . . . . . . . . . . . . . . . . . 19
+      3.1.1 Clustering Methods . . . . . . . . . . . . . . . . . . . . . 20
+      3.1.2 Algorithm formal definition . . . . . . . . . . . . . . . . . 22
+  3.2 Evaluation Algorithm . . . . . . . . . . . . . . . . . . . . . . . . 23
+      3.2.1 Accuracy metrics . . . . . . . . . . . . . . . . . . . . . . . 24
+      3.2.2 Information retrieval metrics . . . . . . . . . . . . . . . . 26
+      3.2.3 Running Example . . . . . . . . . . . . . . . . . . . . . . 27
+
+
+                                        vi
+4 Experiment: MovieLens Data                                                30
+  4.1 Exploring the Dataset . . . . . . . . . . . . . . . . . . . . . . . . 30
+      4.1.1 Dealing with Sparse Matrices . . . . . . . . . . . . . . . . 32
+  4.2 CF Algorithms Implementation . . . . . . . . . . . . . . . . . . . 34
+      4.2.1 Similarity Functions . . . . . . . . . . . . . . . . . . . . . 35
+      4.2.2 Evaluation Functions . . . . . . . . . . . . . . . . . . . . . 37
+      4.2.3 Clustering Functions . . . . . . . . . . . . . . . . . . . . . 38
+
+5 Optimal Configuration                                                    42
+  5.1 Cluster-based JMSD CF Algorithm . . . . . . . . . . . . . . . . . 42
+  5.2 Cluster-based PIP CF Algorithm . . . . . . . . . . . . . . . . . . 46
+  5.3 Cluster-based CF Selection . . . . . . . . . . . . . . . . . . . . . 49
+
+6 Evaluation                                                                50
+  6.1 Basic CF Evaluation . . . . . . . . . . . . . . . . . . . . . . . . . 50
+  6.2 Best Peforming CF Algorithms . . . . . . . . . . . . . . . . . . . 52
+  6.3 Off-line Experiments Summary . . . . . . . . . . . . . . . . . . . 54
+
+7 Discussion and Future Work                                                   56
+  7.1 Discussion . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 56
+  7.2 Future Work . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 57
+
+8 Conclusion                                                                  59
+
+Appendices                                                                    64
+
+A Commonly Used Similarity Metrics                                            65
+
+B Formal Description of PIP Metric                                            66
+
+C CF Algorithms Implementation Code                                          67
+  C.1 Similarity Functions . . . . . . . . . . . . . . . . . . . . . . . . . 67
+  C.2 Evaluation Functions . . . . . . . . . . . . . . . . . . . . . . . . . 71
+  C.3 Clustering Functions . . . . . . . . . . . . . . . . . . . . . . . . . 76
+      C.3.1 K-means Clustering . . . . . . . . . . . . . . . . . . . . . 76
+      C.3.2 Bisecting K-means Clustering . . . . . . . . . . . . . . . . 77
+
+
+
+
+                                       vii
+List of Figures
+
+ 2.1   Example of a Colaborative Filtering Algorithm . . . . . . . . . .        5
+ 2.2   Misleading Similarities of Pearson’s Correlation and Cosine . . .       10
+ 2.3   Description of the three factors of PIP using example ratings . .       13
+ 2.4   Neighbourhood formation from clustered partitions . . . . . . . .       15
+
+ 3.1   Collaborative Filtering based on user clustering . . . . . . . . . .    20
+ 3.2   Example of user K-means clustering in CF . . . . . . . . . . . . .      21
+ 3.3   Example of user leave-one-out cross-validation algorithm . . . . .      24
+
+ 4.1   Rating distribution on the ML1M data set . . . . . . . . . . . . .      32
+ 4.2   Arithmetic average and standard deviation of the rating on the
+       ML1M dataset . . . . . . . . . . . . . . . . . . . . . . . . . . . .    32
+ 4.3   Rating distribution among users and movies . . . . . . . . . . . .      33
+ 4.4   Similarity Functions Framework . . . . . . . . . . . . . . . . . . .    36
+ 4.5   Classic CF Algorithm Implementation Process . . . . . . . . . .         39
+ 4.6   Cluster-based CF Algorithm’s Implementation Process . . . . . .         41
+
+ 5.1   K-means empty clustering example . . . . . . . . . . . . . . . . .      43
+ 5.2   MAE, coverage, precision, and recall obtained by implementing
+       cluster-based JMSD CF algorithm on ML1M database . . . . . .            45
+ 5.3   Bisecting k-means JMSD CF Runtime in seconds . . . . . . . . .          46
+ 5.4   MAE, coverage, precision, and recall obtained by implementing
+       cluster-based PIP CF algorithm on ML1M database . . . . . . .           47
+ 5.5   Average number of neighbours per cluster on Cluster-based PIP
+       CF algorithms . . . . . . . . . . . . . . . . . . . . . . . . . . . .   48
+ 5.6   Cluster-based PIP CF algorithms Runtime in seconds . . . . . .          48
+
+ 6.1   MAE, coverage, precision, and recall obtained by implementing
+       basic CF algorithm on ML1M database . . . . . . . . . . . . . .         51
+ 6.2   Cluster-based PIP CF algorithms Runtime in seconds . . . . . .          52
+ 6.3   MAE, coverage, precision, and recall obtained by implementing
+       the best performing CF algorithm on ML1M database . . . . . .           53
+ 6.4   Best Performing CF algorithms Average Runtime in seconds . .            54
+
+
+
+
+                                     viii
+List of Tables
+
+ 1.1   User-Item Rating Matrix for a Movie Recommendations Appli-
+       cation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .    2
+
+ 2.1   An example of the user-item rating matrix. . . . . . . . . . . . .         13
+ 2.2   User Similarity Metrics of Table 2.1 . . . . . . . . . . . . . . . .       14
+
+ 3.1   Confusion matrix of two classes . . . . . . . . . . . . . . . . . . .      26
+ 3.2   Rating Matrix Running Example . . . . . . . . . . . . . . . . . .          27
+ 3.3   MAE for user u1 . . . . . . . . . . . . . . . . . . . . . . . . . . .      28
+ 3.4   Coverage for user u1 . . . . . . . . . . . . . . . . . . . . . . . . .     28
+ 3.5   Quality measures results . . . . . . . . . . . . . . . . . . . . . . .     29
+
+ 4.1   An extract from ML1M data files . . . . . . . . . . . . . . . . . .        31
+ 4.2   An extract from ML1M user-rating matrix . . . . . . . . . . . . .          33
+
+ 5.1   Quality measures of clustering the user-item rating matrix in two
+       groups with JMSD similarity metric . . . . . . . . . . . . . . . .         44
+ 5.2   Comparative table of the recommendation quality of cluster-based
+       CF algorthms . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     49
+
+ 6.1   Summary of the most relevant results . . . . . . . . . . . . . . .         54
+
+
+
+
+                                       ix
+Chapter 1
+
+Introduction
+
+1.1      Motivation
+In everyday life, decision making without personal experience is often needed.
+When one is presented with a variety of choices, most or even all of the alter-
+natives might be unknown. For this reason, we rely on recommendations from
+other people either by word of mouth or online reviews [35].
+    With the explosive increase in the amount of information available on the
+web, users started finding it very hard to make good choices [9]. This tends to
+lead to poor final decisions and a decline of users’ well-being [36]. Even though
+choices are good, many choices are not necessarily better.
+    Recommender Systems (RSs) have proven to be powerful and one of the
+most popular tools to help the online user to deal with information overload
+and provide personalized suggestions [1] [36]. They are mainly focused towards
+persons with low or none personal experience of a set of alternatives of any given
+item [36]. The object of the suggestions is to help the user to make choices such
+as what movies to watch, what song to listen to or which restaurant to go to.
+    To generate a recommendation, RSs are based on information collected on
+users’ preference for a set of items. Users then are able to retrieve implicit or ex-
+plicit feedback that can be stored in the recommender database for the next out-
+put generation [9] [36]. The filtering algorithm used to generate the next output
+(i.e. the next measure of the user’s usefulness of an item) is the most defining
+feature of the RSs [1] [9]. To date, there is a vast amount of recommenda-
+tion techniques which can be broadly classified in Content-based filtering (CB),
+Demographic filtering (DF), Collaborative filtering (CF), Knowledge-based fil-
+tering (KB), and Hybrid filtering (HF) which combines the previous filtering
+methods [2] [7].
+    Among the RSs filtering algorithms, CF is one of the most successful and
+widely used methods. CF calculates the recommendations for each active user
+in line with the preference of other similar users [7]. The essential part of the CF
+mechanism is detecting similarities between users effectively [2]. Traditionally,
+CF implementation relies on the similarity measures used in the statistics area or
+in various fields of information retrieval, such as Pearson’s correlation coefficient
+(COR), Cosine (COS), Constrained Pearson’s Correlation (CPC), Spearman’s
+Rank Correlation (SRC), and Adjusted Cosine (ACOS) [1] [2] [7].
+
+
+
+                                         1
+    An adequate similarity measure is a determining factor in the accuracy of
+the prediction and recommendation results of the recommender system, as well
+as in its performance [7]. However, despite the overall success of CF, the tradi-
+tional similarity measures that they often rely on, have a limited performance
+when there is not enough rating information, often leading to cold-start and
+sparsity problems. Another critical limitation of CF systems is their restricted
+capability to handle a growing and dynamic amount of data, resulting in scala-
+bility issues [2].
+
+
+
+1.2      Problem Statement
+The recommendation problem can be summarized in estimating ratings for the
+yet unrated items. A formal way to define the way traditional RSs work is as
+follows: let U = {u1 , u2 , ..., un } a set of users and P = {p1 , p2 , ..., pm } the set of
+items. Users submit the rating of specific items, which are drawn from a totally
+ordered set of possible values S (e.g., S = [1, 5] or S = {like, dislike}). Then,
+an initial user-item rating matrix R is defined, in which the rows represent the
+users, and the columns represent the items being evaluated.
+    Let r be the utility function that measures the usefulness of item p for user
+u, defined as r : U × P → S. The central problem of RSs is that the function r
+is usually not defined for the whole U × P space. Therefore, the unknown rating
+has to be estimated to suggest the item p0 ∈ P with the maximum predicted
+rating [1].
+
+
+Table 1.1: User-Item Rating Matrix for a Movie Recommendations Application
+
+                  Goodfellas       Fight Club        The Matrix         Star Wars
+       Ann                                               *                  *
+       Bob                                                                  *
+      Rachel            *                 *
+       Joe              *                 *                 *
+
+                                 Ann −→ Target user
+                                Joe −→ Cold-start user
+
+
+
+   For example, consider the user-item rating matrix from a movie recommen-
+dation application presented in Table 1.1. In this case, the rating scale goes
+from 1 to 3 and the “*” symbol means that the user has not rated the corre-
+sponding movie. If Ann is a target user who needs to get a recommendation,
+CF will find users with similar preferences to make one. In this example, Bob
+has rated some of the same movies that Ann did, so they will be considered
+similar users. However, Rachel and Ann have no films in common; therefore, no
+similarity relationship can be derived. Now, Joe as a cold-start user has only
+rated one movie. As Rachel is the only user who has rated the same movie
+that Joe did, she will be considered his only similar user. Therefore, the movie
+recommendation that Joe is going to get is “The Matrix”, even though Rachel
+did not highly rate this film. This suggestion reflects the degradation of the
+
+
+                                              2
+recommendation quality due to insufficient rating data.
+
+
+
+1.3     Aim and Objective
+In most recommender systems, a vast majority of users only rate a small number
+of items. Therefore, the ratings available per user for similarity calculation are
+sparse, complicating the task of deriving similarity values with the traditional
+distance-based measures [2].
+    New user cold-start problem refers to those users that have not yet registered
+enough amount of ratings; therefore, the CF algorithm cannot make a reliable
+recommendation. Conventional approaches to this problem base their strategies
+on including additional information to the RSs algorithm. The main limitation
+of this procedure is that additional information is not always possible to obtain,
+or else it might not be considered reliable, complete or representative [8].
+    Additionally, major platforms such as Amazon or Netflix need to handle
+massive user-item information that continues to be in constant growth. Conse-
+quently, the advances in the CF field need to consider recommendation proce-
+dures that are useful in real operational systems by dealing with extensive and
+dynamic datasets.
+    This project aims to present a novel cluster-based CF algorithm that is
+scalable and gives accurate recommendations, mitigating the new user cold-start
+problem. Our goal is to do so based only on the user-item rating information,
+without needing any additional data.
+    To reach our objective, we will examine and evaluate the most popular rec-
+ommendations techniques and focus on overcoming their current restrictions.
+The ultimate goal is to present a scalable model that gives accurate predictions
+of the recommended items, even where only a small number of ratings are avail-
+able. The time performance will also be evaluated, so is of great importance
+that we reach the previous goals in a processing time close to the one required
+in the traditional similarity measures.
+
+    Objective - The focus of this work is to explore similarity measures
+   and clustering algorithms that, when joined, improve the quality of Col-
+   laborative filtering predictions. We seek to provide recommendations
+   that combine a high level of accuracy, coverage, good time performance,
+   and that can overcome cold-start conditions and scalability limitations.
+   Experimental results will be shown in publicly available datasets for com-
+   pleteness, to evaluate the performance under different data availability
+   conditions.
+
+
+
+
+                                        3
+Chapter 2
+
+Background
+
+2.1     Recommendation Systems
+RSs have the effect of guiding the user in a personalized way to an interesting or
+useful object in an ample space of possible options. They are now key applica-
+tions in e-commerce and information access, effectively directing users towards
+those items that best meet their preferences by pruning large information spaces
+[11].
+    The role of RSs can be quite diverse for e-services providers and users. The
+former may use them to increase sells, diversify items sold, improve user satis-
+faction, increase the understanding of the user wants, etc. The latter, on the
+other hand, may wish to influence or help other users, express self, improve the
+profile, etc. Both e-service providers and users have their motivations to use
+RSs, so there is a need for balance both players to be valuable to all [36].
+    A combination of multiple factors comes along when generating RSs. One
+must consider the type of data available, the filtering algorithms to be used, the
+model selection, the desired quality, among other factors [9]. Specifically, RSs
+have [11]: (i) background data, information that the system has before gener-
+ating the recommendation, (ii) input data, information retrieved by the user in
+order for the system to create a recommendation, and (iii) an algorithm that
+combines them both (background and input data) to produce the suggestions.
+In light of this, one can distinguish four different pure RSs techniques: Col-
+laborative Filtering (CF), Content-based filtering (CB), Demographic Filtering
+(DF) and Knowledge-based filtering (KB).
+    Among the pure types of filtering systems, the one that gives the best results
+is CF [7]. CF has become one of the most used approaches to providing per-
+sonalized services for users [27]. The basic idea of CF is to calculate similarity
+among users or items using a user-item rating matrix so that the system can
+show recommendations or predictions for users [2] [27], as illustrated in Figure
+2.1. First, the algorithm aggregates rating or recommendations of items. Then,
+it tries to find users with common tastes referred to as neighbours. Finally, the
+system generates a new recommendation based on inter-user comparisons [5]
+[11]. These systems can be either memory-based or model-based, which will be
+further described in Sections 2.1.1 and 2.1.2.
+    The greatest strength of CF techniques is that they work well in many do-
+
+
+
+                                        4
+          Figure 2.1: Example of a Colaborative Filtering Algorithm
+
+
+mains and literature provides abundant evidence on the successful performance
+of these methods [2] [11]. However, CF major limitations are the cold-start
+problem and scalability [27]. Cold-start problems refer to the difficulty of recom-
+mending new items or recommending to new users where there are not sufficient
+rating available for them [2]. Scalability is the capacity to handle massive and
+dynamic datasets. This project focuses on building a scalable recommendation
+engine that improves prediction accuracy and overcomes the new user cold-start
+problem.
+
+2.1.1    Memory-based Collaborative Filtering
+Memory-based methods are a heuristic approach that base rating predictions
+on the user-item rating information stored in the system [1][14]. Memory-based
+methods are also referred to as the neighbourhood approach techniques, and
+they can be done by analysis the relationship between users or items. An item-
+item neighbourhood method uses the target user past rating information to
+find similar items to the ones she previously liked. The user-user approach,
+on the other hand, takes the rating information of similar users to produce a
+recommendation [25].
+    User-based neighbourhood techniques have shown to provide more original
+recommendations, increasing the user experience [14]. In this research project,
+we will be focusing on this type of memory-based CF system. User-based sys-
+tems make a classification task that finds the most similar users by implementing
+the k-nearest neighbours (KNN) algorithm.
+    Neighbourhood approaches are able to maintain simplicity and intuitiveness
+on their recommendation process, mainly by having a low number of parameters
+to select. They manage to ensure explainability on their recommendations,
+which enriches the user experience and allows the user to interact with the
+system [24].
+    Unlike a model-base approach, memory-based methods can handle new users
+or new items without having to re-train a model. While calculating the similar-
+ities of this type of systems have a relatively high computational cost, they are
+memory efficient and do not have any additional training cost [14]. This last
+property is essential, as it shows the stability of memory-based techniques to
+the frequent addition of users and items in real-life applications.
+    Some of the main components to consider once implementing a memory-
+based CF system are the normalization of ratings, the similarity measure to use
+and the selection of the number of neighbours. The selection of these attributes
+
+
+                                        5
+has a big impact on the quality of the CF system [14]. There is no general best
+approach, but rather different suitable methods that differ depending on the RSs
+settings. Therefore, an in-depth evaluation of the available rating information
+is of particular importance to understand the need of the application. A more
+extensive explanation of some of the conventional approaches of these attributes
+is provided further on.
+
+2.1.2    Model-based Collaborative Filtering
+A model-based algorithm is a probabilistic approach that first constructs a
+model to describe users’ behavior and to predict the ratings of items [1] [27].
+Model-based approaches use the user-item rating matrix to build a predic-
+tive model. These techniques are based on an offline pre-processing phase in
+which the model is trained using the available rating information. Then, the
+learned model is used to predict new ratings. The models require to be pe-
+riodically updated and re-trained. Some of the wide variety of model-based
+techniques include [1] [19]: matrix factorization/latent factor techniques (SVD
+and PCA), association rule mining, probabilistic models such as Bayesian net-
+works, regression-based techniques, and artificial neural networks.
+    Matrix factorization techniques have become attractive, thanks to their scal-
+ability performance. This approach models the ratings by characterizing both
+items and users on factors [25]. In a movie RSs, this factor might refer to ob-
+vious aspects such as genre or type of movie. However, many uninterpretable
+factors are also identified. The implementation of matrix factorization models
+in CF domains can become pretty difficult given the high levels of sparseness
+on the rating information [24].
+    Sarwar et al. [37] showed that the implementation of SVD dimensionality
+reduction approaches generated an accuracy improvement only in the cases of
+denser rating matrixes, which are very rare in real-life scenarios. This improve-
+ment reflects the capacity of matrix factorization techniques to reduce the noise
+on the information. However, on sparse matrixes, the performance of basic
+COR-based CF algorithms lead to higher accuracy. The fact that dimensional-
+ity reduction methods do not take into account all the rating information might
+result in a decrease in accuracy [19]. In many cases, the quality of the matrix
+factorisation RSs seems to be related to the density of the rating matrix and
+the choice of the amount of information left out.
+    Koren [24] brought together the two so-called more successful CF approaches:
+KNN models and latent factor models. He makes use of KNN capacity of
+detecting strong relationships between product or users, and latent factor ability
+to capture weak signals in the data. Their results show an accuracy improvement
+compared with basic COR-based CF algorithm while maintaining some of the
+neighbourhood-based advantages.
+    Several more complex probabilistic models have been developed which overview
+is presented in Adomavicius and Tuzhilin [1]. In here, they point out the lack
+of theoretical evidence on several of the accuracy improvements claims when
+comparing new model-based techniques with memory-based approaches.
+    Overall, one of the significant drawbacks of model-based CF algorithm is that
+the model-building and periodic updating can be computationally expensive [1]
+[9] [19]. However, both model and memory-based CF systems share two major
+limitations: cold-start and data sparsity problems.
+
+
+                                       6
+2.1.3     Collaborative Filtering Limitations
+Cold-Start
+The cold-start problem occurs when new users or items are added to the sys-
+tem’s catalog. As there is no rating information about these new elements in
+the system, no similarity computations can be implemented. This limitation
+generates that the new items are not rated, hence, not recommended and that
+the new users’ get poor quality recommendations. Some of the most common
+techniques to face the cold-start problem consist of turning to additional infor-
+mation and implementing hybrid methods combining CB and CF algorithms [1]
+[21].
+    Weng and Xu [42] implemented a hybrid taxonomy-based recommender that
+generates item recommendations based on rating information and item taxon-
+omy preference. The authors first implement a neighbourhood approach, ex-
+panding the idea that similar users not only share item preferences but also
+have similar taxonomic preferences. Loh et al. [28] explored the idea of forming
+user profiles by their publications to asses the new-user cold start problem. This
+approach avoids asking new users for initial preference information or personal
+descriptions. The number of available publications together with the areas of
+interest, played a huge role in the quality of the systems. KIM et al. [23] pre-
+sented a CF approach based on collaborative tagging. However, under cold-start
+circumstances, available data was not sufficient nor reliable to find similar users.
+    Martinez et al. [30] studied the advantage of a hybridization approach that
+joins CF and KB systems. This algorithm called REJA, based all the recommen-
+dations for cold-start users on the KB approach until enough rating information
+was gathered to switch to the CF approach. As any other KB algorithm, this
+method expects users to provide additional information, which is a major limi-
+tation.
+    Chen and He [12] proposed the implementation of a demographic attribute
+vector to the CF algorithm. They combined users’ specific information include
+(occupation, age, income level) and vague information (self-introductions or
+self-evaluation) to calculate similarities of demographic attributes. Their ex-
+perimental results do not show a big impact on accuracy compared with basic
+COR-based CF algorithm. Moreover, this method has a strong dependence on
+the availability and quality of the users’ additional information.
+    Park et al. [33] introduced filter-bots to increase the robustness of CF al-
+gorithms under cold-start situations. They generated bots based on aggregate
+rating and item content information: average user rating, number of ratings
+per item, average critic rating, actors, and award-winning. Their results show
+accuracy improvements under cold-start conditions but also presents a negative
+impact on the quality of the recommendations when facing with denser rating
+matrix.
+    Weather asking the user for initial ratings, explicitly state interests or taste,
+or building user profiles with additional tools, relying on supplementary infor-
+mation has been the leading way to circumvent the cold-start problem. This
+research differs from previous studies as we attempt to improve the quality of
+the recommendations when there is a small number of ratings available (not
+zero) without adding information that is not always available nor reliable.
+
+
+
+
+                                         7
+Scalability
+Scalability is one of the fundamental challenges of the CF systems. These algo-
+rithms require extensive computations that have a non-linear growth with the
+number of items and the number of users [26]. Given that e-commerce appli-
+cations, such as Amazon or eBay, have millions of both users and items, the
+real-time recommendation must be efficient. Model-based CF algorithms have
+the advantage that the models are build and trained offline, leaving the real-time
+recommendation process with low time complexity. However, with the fast pace
+growth of large-scale applications and the continuous change in users’ behavior,
+models have to be frequently updated [37].
+    Some of the most common techniques to address the scalability issue are
+dimensionality reduction and clustering of the user-item rating matrix [21]. Di-
+mensionality reduction approaches summarise the rating matrix into smaller
+sets of smaller dimensions. These sets, represent latent attributes of the rating
+information [37]. Clustering techniques allow the system to search in smaller
+groups instead of searching the entire database. Further analysis of clustering
+methods is given in Section 2.3.
+
+2.1.4    Other Recommendation Techniques
+As described in Section 2.1, different techniques had been used to implement
+RSs. In this section, we describe the most common recommendation algorithm
+classifications, other than CF algorithm.
+
+Content-based filtering
+Content-based filtering algorithm (CB) is an item-based technique. It focuses on
+the features present on the user’s paste choices [11]. These systems try to under-
+stand the commonalities among previous high rated items and recommend those
+that have a high degree of similarity [1]. Therefore, if a profile presents enough
+historical data, no additional knowledge acquisition effort is needed. However,
+some of the most significant problems of CB filtering is overspecialization and
+new user cold-start issue [9].
+    Even though the majority of CB filtering systems base their recommenda-
+tions on information retrieval methods, some other techniques make predictions
+based on learned models. These models apply statistical learning and machine
+learning techniques to current data, such as Bayesian classifiers [1] [31].
+
+Demographic filtering
+Demographic filtering algorithm (DF) assumes that individuals with common
+demographic attributes (e.g., sex, age, country) will present similar preferences
+[9]. This simple and effective solution has been implemented, for example, by
+dispatching users to specific Web sites based on their language or their country.
+DF approach has been commonly used in marketing for consumer choice mod-
+elling. Yet, the research on these filtering techniques has been relatively poor
+[29] [36].
+
+
+
+
+                                        8
+Knowledge-based filtering
+Knowledge-based filtering algorithm (KB) suggests items based on how a partic-
+ular item meets the user’s requirements. This approach recommends products
+by making inferences about a user’s preferences. Therefore, KB can reason
+about the relationship between a need and a possible recommendation. This
+type of filtering algorithm bases its recommendations on an evaluation of the
+match between a user’s need and the set of options available, rather than to
+build long-term generalizations about their users [11].
+
+Hybrid filtering
+Hybrid filtering algorithm (HF) combines any two or more recommendation
+techniques to overcome the inherent drawbacks of each method, gaining better
+performance [36]. Most commonly, CB and CF are combined as to add the
+advantages of one and fix the disadvantages of the other [9] [36]. CF solves CB
+filtering problem by overcome overspecialization and function in any domain.
+CB filtering improves the quality of CF predictions by adding more informa-
+tion and reduce cold-start and sparsity problems [9]. Some of the combination
+methods that have been employed are: weighted, mixed, switching, feature com-
+bination, cascade, feature augmentation, and meta-level [11].
+
+
+2.2     K-Nearest Neighbour Algorithm
+K-Nearest Neighbours (KNN) algorithms are the preferred classification ap-
+proach for CF practitioners. The nearest neighbour classifier is defined as an
+instance-based classifier. It works by storing training records and using them
+to assign a class label of the yet unseen cases. KNN finds the k most similar
+users (nearest neighbours) to the training user and assigns the label of this sim-
+ilar neighbours. The idea behind this classification method is that if an active
+user falls in a specific neighbourhood in which the presence of a particular label
+is strong, it means that the active user is likely to belong to that same class
+[4]. This idea is aligned with the underlying concept of CF recommendations;
+finding users with similar preferences is equivalent to finding neighbours for a
+target user.
+    As there is no model building behind KNN classifier, it is considered one
+of the simplest machine learning algorithms and is often referred to as a lazy
+learner. Even though classifying unknown records is relatively expensive, KNN
+can easily adapt to changes in the user-item rating matrix, as there is no model
+to update and maintain [4]. However, there is a cost on the recomputation of the
+similarity matrix. This cost is the main reason why we propose a cluster-based
+CF that uses a reduced set of users as the source for rating estimation.
+    Thanks to the simplicity, intuitiveness, and proof of good accuracy, the KNN
+approach is still considered as the standard algorithm behind CF systems. How-
+ever, the performance of KNN classifier is highly dependent on selecting the
+appropriate similarity measure [4].
+
+
+
+
+                                        9
+2.2.1     Similarity Measures
+Among the most commonly used similarity metrics in the memory-based CF
+field we have: Pearson’s correlation coefficient (COR), Cosine (COS), Con-
+strained Pearson’s Correlation (CPC), Spearman’s Rank Correlation (SRC),
+and Adjusted Cosine (ACOS) [7] [2].
+    COR (2.1) measures the linear correlation between any two vectors of ratings.
+COS (2.2) looks at the angle between two vectors of the ratings where a smaller
+angle implies greater similarity [2]:
+                                 P
+                                    p∈I (ru,p − r u )(rv,p − r v )
+              CORu,v = qP                          qP                       (2.1)
+                                                 2                      2
+                               p∈I (ru,p − r u )       p∈I (rv,p − r v )
+                                         P
+                                           p∈I ru,p rv,p
+                     COSu,v = qP                  qP                        (2.2)
+                                              2               2
+                                      p∈Pu ru,p        p∈Pv rv,p
+
+where I represents the set of common rated items by user u and v, and Pu refers
+to the set of items voted by user u. ru and rv are the average rating values of
+user u and v, respectively. ru,p and rv,p denote the ratings of item p by user u
+and v, respectively. Both COR and COS can be sometimes misleading, where
+two users may appear very different from each other despite presenting rating
+similarities, and vice-versa [2]. These drawbacks are illustrated in Figure 2.2.
+Figure 2.2a shows that User 1 and 3 have a low correlation regardless of having
+very similar ratings. However, User 1 and 2 have a high correlation regardless
+of the difference in ratings. In Figure 2.2b User 1 and 2 are showing a very
+similar rating for the two items, but the cosine value between them is smaller
+than that of Users 1 and 2, whose rating vectors are on the same line.
+
+
+
+
+                                                               (b) Cosine
+(a) Pearson’s Correlation
+
+  Figure 2.2: Misleading Similarities of Pearson’s Correlation and Cosine
+
+    Generally, the recommender systems can identify positive or negative ratings
+as the scale tends to be absolute. CPC (A.1) takes into account the RSs scale
+
+
+                                       10
+by considering the impact of positive and negative rating [27]. For example,
+in a 1 to 5 scale, 1 and 2 are negative ratings, 3 is the median value, and 4
+and 5 are the positive ones. SRC (A.2) is proposed to include greater similarity
+credibility when both users have rated more common items [27]. ACOS (A.3),
+on the other hand, is defined as a way to complete the COS measure by including
+the fact that users have different rating preference [27]. While some people tend
+to highly rate even the items they do not like very much, others tend to give low
+rates, even the items they like very much. A formal description of the formulas
+of these similarity metrics is given in Appendix A.
+    Some other similarity measures have been proposed to make up some draw-
+backs of the traditional methods. An example is the combination of Jaccard
+measure and Mean Squared Difference (JMSD) proposed by Bobadilla et al.
+[10]. This metric provided a high level of accuracy and processing time perfor-
+mance (further detailed in Section 2.2.2). Later, a singularity base similarity
+measure (SING) [6] was also presented. This measure assumed that traditional
+similarity measures could be complemented by taking contextual information.
+SING achieves the same quality of accuracy as JMSD, and it significantly im-
+proves the coverage. However, its major drawback lies in the processing time
+performance [7].
+    Moreover, some additional techniques have also been applied to alleviate de
+data sparsity problem and increase accuracy in CF such as [27]: data smooth-
+ing, dimensionality reduction (PCA and SVD), clustering approaches, neural
+networks, among others.
+
+2.2.2    Approaches to Cold-start Problems
+The cold-start problem occurs when, due to an initial lack of ratings, it is not
+possible to make reliable recommendations. The three main types of cold-start
+problems are [9]: new community, new item, and new user. The focus of this
+project is the cold-start problem for new users.
+    The new user cold-start problem represents one of the great difficulties faced
+by the RSs. Since the RSs have not yet been provided with any or enough
+amount of ratings, users cannot receive any personalized recommendations based
+on memory-based CF [9]. Usually, the average number of purchases per user in
+a single e-commerce site is minimal. Also, the proportion of new users or less-
+active ones tends to be quite significant. On this basis, the new user cold-start
+problem is continuously present.
+    The typical strategy to tackle the new user problem consists in turning to
+additional information to the set of ratings, such as user’s profile, user’s tags,
+user’s publications, etc. This information can help bridge the gap by inferring
+similarities and be able to make recommendations based on the data available
+for each user [39]. The cold-start problem is often faced using hybrid approaches
+(usually CF-CB recommender system, CF-DF recommender system, CF-social
+based recommender system) [9]. However, one of the major drawbacks of these
+approaches is that not all RSs possess supplemental information, or else it is
+not representative enough or reliable [8].
+    Some other approaches have been held to deal with the cold-start problem at
+the core of the CF stage, i.e., using only the users’ rating information. Bobadilla
+et al. [8] proposed a metric called Mean Jaccard Difference (MJD) to mitigate
+the new user cold-start problem. This metric includes the users’ rating structure
+
+
+                                        11
+and the number of common rated items between the users. The authors carried
+out a linear combination of a group of simple similarity measures perfected
+using neural networks learning. Kim et al. [22] presented a method that starts
+by predicting the actual rating, followed by identifying the prediction errors
+for each user. From this error information, they designed some error-reflected
+models to be applied to new predictions.
+     In light of this, it is possible to create model-based CF algorithms that
+accurately determine users similarities under cold-start conditions. Moreover,
+some of these metrics have shown to achieve good time performance. However,
+the model must be regularly updated to be applied to the recent rating values
+[9].
+     In particular, this project will focus on two state-of-the-art similarity mea-
+sures. These measures were specifically designed to improve the quality of the
+predictions and recommendation results under the complex operating modes of
+memory-based CF, such as cold-start situations:
+
+   JMSD (2.5) is a similarity measure proposed by Bobadilla et al. [10] that
+combines the numerical information of the rating and the number of common
+rated items between the users. This metric is composed of two simple but not
+commonly used similarity measures:
+
+   • Jaccard (2.3) calculates the proportion of common rated items and the
+     total of items both users have evaluated. As this coefficient does not
+     operate with the numerical values of the ratings, it is complemented by
+     the MSD measure.
+   • Mean Squared Differences (MSD) (2.4) has a high capacity to generate
+     accurate predictions. However, the major disadvantage of this measure is
+     its coverage deficiency, which tries to be mitigated with Jaccard metric.
+
+   Let Pu = {p ∈ P |ru,p 6= ∗} be the set of items voted by user u.
+
+                                             Px ∩ Py
+                             Jaccardx,y =                                     (2.3)
+                                             Px ∪ Py
+                                                               2
+                                   P
+                                     p∈Px ∩Py (rx,p − ry,p )
+                      M SDx,y =                                               (2.4)
+                                          |Px ∩ IPy |
+
+                     JM SDx,y = Jaccardx,y (1 − M SDx,y )                     (2.5)
+    PIP (B.6) is a heuristic similarity measure proposed by Ahn [2] that focuses
+on improving the quality of the recommendations under cold-start conditions.
+This metric is composed of three factors illustrated in Figure 2.3 using example
+rating:
+
+   • Proximity (B.3) calculates the distance between two ratings, penalising
+     the ones that are in disagreement according to the rating scales.
+
+   • Impact (B.4) measures the preference or dislike of the users, giving more
+     relevance to those users who present similar strong opinion about a co-
+     rated item.
+
+
+
+                                        12
+Figure 2.3: “Description of the three factors of PIP using example ratings.”
+Source: Ahn (2018) [2].
+
+
+   • Popularity (B.5) gives higher credibility to close rates that are further
+     away to the average evaluation of the item they both assessed.
+
+A formal description of the formulas to calculate these three factors is detailed
+in Appendix B.
+
+2.2.3    Example Scenario
+
+
+   As one of this project aims is to help alleviate the cold-start problem on
+memory-based CF, we will focus on improving recommendation performance
+when the number of ratings is small. Let us consider a case where there are four
+items and five users in the system, as shown in Table 2.1. A missing rating is
+represented by “*” in the user-rating matrix.
+
+            Table 2.1: An example of the user-item rating matrix.
+
+                    p1            p2            p3            p4
+          u1
+          u2                                     *             *
+          u3
+          u4                                     *             *
+          u5                                     *             *
+
+
+
+
+                                       13
+                Table 2.2: User Similarity Metrics of Table 2.1
+
+                                   u2      u3      u4        u5
+                        u1        0.707    0.0    0.707     0.707
+                        u2                 1.0     1.0       1.0
+                        u3                         1.0       1.0
+                        u4                                   1.0
+                                          (a) COR
+
+                                  u2       u3        u4       u5
+                       u1        0.612    0.975     0.606    0.605
+                       u2                 0.703     0.997    0.997
+                       u3                           0.696    0.695
+                       u4                                     1.0
+                                          (b) COS
+
+                                    u2      u3       u4      u5
+                            u1     0.49    0.96     0.42    0.49
+                            u2             0.49     0.74    0.96
+                            u3                      0.42    0.49
+                            u4                              0.9
+                                          (c) JMSD
+
+                                  u2       u3        u4      u5
+                       u1        0.743     1.0      0.167   0.506
+                       u2                 0.743     0.162   0.763
+                       u3                           0.167   0.506
+                       u4                                   0.767
+                                          (d) PIP
+
+
+   Table 2.2 shows the results of COR, COS, JMSD and PIP user similarities.
+As these similarity matrices are symmetric, we only show partial values. The
+JMSD and PIP metrics were computed by using standardized values [0-1] of the
+user-item rating matrix. In Table 2.2 we can notice the misleading similarities
+that COR and COS return, assigning high similarity regardless of the difference
+between the ratings of the two users:
+   – User 1 and user 3 have very similar rating vectors: (4,3,5,4) and (4,3,3,4),
+     respectively. However, according to COR metric, their similarity is zero.
+   – User 2 and user 4 have different rating vectors: (5,3,*,*), and (2,1,*,*), re-
+     spectively. However, according to COR metric, their similarity is 1. This
+     problem holds for COS metric for user 4 and user 5 with rating vectors
+     (2,1,*,*) and (4,2,*,*), respectively. Therefore, according to COS similar-
+     ity, as long as two vectors are on the same line, they will be entirely similar;
+     COS can assign high similarity values ignoring the difference between the
+     ratings.
+     JMSD and PIP metrics overcome some of the main limitations of COR
+and COS. First of all, the computed similarities shown in Table 2.2 become
+diverse and accuracy has a clear improvement. However, these two measures
+still present some misleading results:
+
+
+                                             14
+Figure 2.4: “Neighborhood formation from clustered partitions.” Source: Sar-
+war et al. (2002) [38].
+
+
+   – JMSD and PIP similarity between user 2: (5,3,*,*), and user 5: (4,2,*,*) is
+     close to the one between user 4: (2,1,*,*), and user 5, regardless user 4 has
+     an apparent dislike on her rated items. Although both metrics consider
+     the proportion of common rated items, the global information about the
+     preference of the user is not included.
+
+
+2.3     Clustering Analysis
+Scalability is one of the main problems of CF systems, given the number of
+operators involved in the computation of distance-based similarity metrics. Di-
+mensionality reduction tends to be a standard pre-processing method used in the
+context of RSs. However, even after reducing dimensionality, there might still
+be many users to compute similarity to. Therefore, clustering techniques come
+into play as they improve the efficiency of the recommender models. The sum-
+marization of the user-item rating system ensures the reduction of the number
+of operations, but it might have an impact on accuracy [4]. Hence, the selection
+and implementation of clustering algorithms on RSs must be done with care.
+    The idea behind clustering analysis is to identify meaningful groups inherent
+to the data. This technique consists of grouping the data so that the elements of
+the same group are more similar than those of different groups [4]. The similarity
+computation is done using the distance-based measures as the classification
+techniques. A clustering algorithm may create fixed-seized groups or, based
+on a similarity threshold, can form a fixed number of groups of different sizes
+[38]. Figure 2.4 explains how CF systems make use of clustering methods by
+dividing the user-item rating matrix into k partitions.
+    Clustering techniques often end up with a less personalised recommenda-
+tion, which has an impact on the system’s accuracy compared with the basic
+neighbouring CF approach. However, once the clustering of the rating matrix
+is complete, two significant benefits are achieved: the data sparsity is reduced,
+and system’s performance is improved since the similarity analysis is now done
+
+
+                                       15
+on a much smaller dataset [38].
+    The clustering algorithms can be categorised in two major groups: hierar-
+chical and partitional. Partitional clustering algorithms divide the set of users
+into non-overlapping subsets, in which each user is in exactly one subset. Hier-
+archical clustering algorithms can either successively merge smaller cluster into
+larger ones or successively split larger clusters [4]. The final result of the hi-
+erarchical approach is a tree of nested clusters which shows the relation of the
+partitions.
+    Clustering methods can be seen as an optimisation problem in which each
+algorithm tries to minimise an objective function. This function determines
+the quality of a clustering solution. However, finding an optimal solution to
+the clustering problem is not often possible. An optimal solution would first
+consider all the possible partitions of the data, and then select the one that
+minimizes the objective function. This optimization problem is NP-hard [4];
+therefore, clustering algorithms that provide a local minimal such as k-means
+are often selected.
+
+2.3.1     K-means
+K-means clustering algorithm is a partitional method that divides the data into
+k disjoint groups. Each of these groups has a centroid, which represents the
+point that minimises the sum of distances from all items in the cluster. This
+clustering algorithm starts by randomly selecting k points as initial centres.
+Then, all the items are assigned to the closest centre, and the centroids are
+recomputed. This process continues until no items changes from the previously
+selected cluster. Therefore, F (2.6), the sum of distances from all items to the
+assigned cluster is minimised. This criterion is often known as square-error and
+is defined as follows [34]:
+
+                                                 X ki
+                                                 k X
+                      F ({C1 , . . . , Ck }) =             kwij − Ci k         (2.6)
+                                                 i=1 j=1
+
+where k refers to the number of clusters, ki is the number of object on the i-th
+cluster, uij refers to the j-th object of the i-th cluster, and Ci is the centroid of
+the i-th cluster, which is defined as:
+                                                ik
+                                           1 X
+                                    Ci =          wij                          (2.7)
+                                           ki j=1
+
+    K-means algorithm converges to local optimal, which are not always the best
+quality. This is one of the most significant issues of this clustering algorithm
+and is directly related to its sensitivity to initialisation [17]. The initial start-
+ing problem has been the object of many studies, leading to the development
+of alternative initialisation methods such as the one proposed by Forgy 1965,
+MacQueen in 1967, and Kaufman and Rouseeauw (KA) in 1990 [20]. Pena et
+al. [34] conducted several experiments to compare different initialisation meth-
+ods, and their results show that the random and KA approaches outperform
+the rest of the compared algorithms. By using any of these two approaches, the
+clustering results showed to be more robust, and in particular, KA needed less
+number of iterations to converge. In the cluster-based CF algorithm proposed
+
+
+                                            16
+in this research project, we implemented KA and random initialisation methods
+as further described in Section 3.1.
+    Another main drawback of k-means clustering technique is that it assumes
+that the number of groups in the data is known, which the vast majority of the
+times does not apply to real-world applications [34]. This problem is usually
+overcome by trying several values of k and selecting the one with the best results.
+This is the approach that we adopted for the present research work.
+    Ungar and Foster [41] present a probabilistic approach for using k-means
+clustering techniques for solving statistical model interpretation of CF algo-
+rithms. O’Connor and Herlocker [32] implemented different item partitional
+clustering techniques into a CF system. By partitioning the item space into
+smaller clusters, they managed to reduce the computational time. However, the
+prediction accuracy was reduced against the unpartitioned case.
+    Steinback et al. [40] conducted an experimental study to compare K-mean
+like clustering techniques and agglomerative hierarchical clustering. Their re-
+sults indicate that bisecting k-means technique is the one that presents the best
+quality results. They also point out that even though hierarchical clustering
+algorithms tend to produce good quality clusters, their time complexity is very
+high.
+    Sarwar et al. [38] address the scalability problem of CF algorithms by par-
+tition the user space by implementing a bisecting k-means approach with COR
+similarity metric. Then, they use the resulting clusters to create the users’
+neighbourhood. They report significant efficiency improvement and a reduction
+of 5% accuracy compared with the basic CF algorithm. A similar approach is
+presented by Mamunur et al. [3] also relying on a variation on k-means clus-
+tering technique and COR similarity. However, they seek the closest neighbour
+from a set of cluster centres, instead of using the cluster members as neighbour.
+Our work differs from these studies in that we combined state-of-the-art simi-
+larity metrics with k-means-like clustering techniques. Also, we aim to provide
+accurate recommendations under cold-start conditions.
+
+2.3.2    Alternative to K-means
+Gaussian expectation-maximisation clustering algorithm creates centres based
+on a linear combination of a d-dimensional Gaussian distributions. This clus-
+tering technique iterates between two steps: estimating the class assignments
+(probability a person is in class k -expectation) and estimating the model pa-
+rameters (prior probability of class k -maximisation) [41].
+    Fuzzy k-means algorithm is an adaptation of k-means approach that relaxes
+the membership function, allowing a data point to belong to several centres
+partly. K-harmonic means is a clustering technique similar to k-means, which
+objective function is based on minimising the harmonic mean of the distance of
+each point to all centres [17].
+    Density-based clustering algorithms group areas of high density (number
+of points within a space) and separates low-density spaces considered as noise
+points. These clustering techniques can be used to discover clusters of arbitrary
+shapes, while k-means assume convexity on clusters [16]
+    Finally, hierarchical clustering techniques produce nested groups and do not
+assume that the number of clusters is known in advance. There are two basic
+
+
+
+                                        17
+hierarchical clustering approaches: agglomerative and divisive. The agglomer-
+ative technique is the most common one. It starts by considering each element
+as an individual cluster, and at each step, the most similar pair of clusters are
+merged. The divisive approach starts with one cluster formed by all the ele-
+ments in the data set and, at each step, a split is done until clusters with just
+one element are made [4].
+    The simplicity and efficiency of the k-means algorithms have limited the
+implementation of alternative clustering algorithms to the RSs’ context [4].
+Therefore, k-means clustering techniques with COS or COR similarity mea-
+sures are usually selected to improve RSs’ performance. In this project, we
+aim to strengthen the k-mean-like clustering algorithm with cold-start metrics.
+With this extension, we not only plan to overcome the scalability problem but
+to increase the quality of the recommendations when the rating information is
+sparse.
+
+
+
+
+                                       18
+Chapter 3
+
+Algorithm Design
+
+In this chapter, we will describe our CF approach for a movie recommenda-
+tion system. The algorithm’s formal definition is presented, followed by an
+explanation of the key points. We are focusing on maintaining simplicity and
+intuitiveness throughout the algorithm. By doing so, we will be able to scale
+our model given the size of the data and to produce quality recommendations
+in real-time.
+    Then, an outline of the experiments we will use to evaluate the quality of
+the CF algorithms is presented, along with the formal definition of each of the
+selected quality measures. A running example of the evaluation procedure is
+provided.
+
+
+3.1     System Architecture
+The purpose of our system is to recommend movies that the target user has not
+yet rated, based on their current rating information. We will be using a divide-
+and-conquer approach, which ideally will lead us to address the scalability and
+cold-start problem of CF algorithm. As described in Figure 3.1, the structure of
+our system is divided into two phases: the first one focuses on the densification
+and clustering formation of the rating information, and the second one refers to
+the similarity computation and the rating estimations.
+    Phase 1 is focused on building up the recommender model. The idea is to par-
+tition the users of the CF system and use that partition as neighbourhoods. We
+will focus on two K-means-like clustering techniques: i) the classic k-means
+approach and ii) Bisecting k-means. Both techniques are a viable way to in-
+crease efficiency and scalability while maintaining good recommendation quality
+[3] [41]. During this phase, we will form groups of users by identifying those
+who appear to have similar ratings. To do so, we will apply the following as-
+sumption: if David and Ana have liked many of the same movies, David will
+likely enjoy another movie that Ana likes. Once the clusters are made, we will
+compute the average rating of the users on each cluster. An example of this
+procedure is shown in Figure 3.2, in which ten users are clustered into a different
+number of groups, according to their rating on two items (on a 1 to 5 rating
+scale). The red point represents each group centre (average rating). The se-
+lected distance-based similarity metrics for the clustering algorithm are JMSD,
+
+
+                                        19
+          Figure 3.1: Collaborative Filtering based on user clustering
+
+
+and PIP, which were designed to improve the quality of the recommendations
+under cold-start conditions.
+    Finally, in Phase 2 we focus on the prediction generation. In here, we repli-
+cate the task of a regular CF algorithm. However, we now obtain the similar-
+ity measures between the target user and the centre of each cluster. Just as
+the previous phase, the similarity calculations will be done with the selected
+distance-based measures. After the most similar cluster to the target user is
+defined, our system will make a recommendation using only the rating of the
+users in that cluster. Since the users’ grouping reduces the search space, scan-
+ning the clustered database while computing the similarity measures to generate
+an accurate recommendation will be faster than scanning the entire database.
+
+3.1.1    Clustering Methods
+K-means
+
+
+   As explained in Section 2.3.1, K-means is a partitional clustering technique
+
+
+                                       20
+Figure 3.2: Example of user K-means clustering in CF. Each of the smaller points
+refers to a user. The colours of each of these points refer to the cluster they were assigned to, and
+the red spots show the centre of each group (the average of all member rating)
+
+
+
+based on the idea that a center point, referred to as centroid, can represent
+a cluster. The centroid is often obtained by averaging the ratings of all the
+users present in the cluster (the mean of a group of points) [40]. The median
+is also sometimes used as the centroid. However, given that the rating scale
+is relatively small and that the variation of the users’ rating is low (as further
+described in Section 4.1), we can follow the common practice of using the mean.
+    For our recommender system, each user ui is considered as a vector of ratings,
+ui = {rui ,p1 , rui ,p2 , ..., rui ,pn }, with rui ,pj ∈ [1, 5] ∪ ” ∗ ”. Then, the similarity
+between two users is calculated with the selected distance-based metric. Given
+a set of similar users in the cluster Ci and their corresponding rating vectors,
+we define the centroid as follows:
+                                                                                
+                          1  X                     X                  X         
+              Ci =                        ruj ,p1 ,     ruj ,pn , ...,   ruj ,pn        (3.1)
+                       kCi k                                                    
+                                uj ∈Ci         uj ∈Ci               uj ∈Ci
+
+All the centroids, Ci , are updated as each user is assigned to the cluster.
+    The basic k-means clustering technique is described in Algorithm 1.
+
+
+
+
+                                                 21
+ Algorithm 1: K-means clustering algorithm
+  Result: set of k clusters
+  {c1 , ..., ck } ← k random initial centroids;
+  sim ← distance-based metric ;
+  repeat
+       (Re)assign each user to the most similar centorid (min{simui ,cj });
+       Update centroids
+  until until no change;
+
+
+Bisecting K-means
+
+
+    Bisecting k-means algorithm is an extension of the regular k-means clustering
+technique. This variant starts with a single cluster of all users’ rating profiles
+and divides it into two subclusters. This division is called the bisecting step and
+is repeated a pre-defines number of iterations. Then, the split that produces the
+highest overall similarity is selected. The bisecting split is repeated on a selected
+cluster until the total number of groups are reached. There are several ways
+to choose which cluster to split. In this project, we take the largest remaining
+cluster in order to produce groups of approximately similar sizes.
+    Bisecting k-means algorithm can be described as a divisive hierarchical clus-
+tering [40]. When the number of clusters is large, bisecting k-means tend to
+overperform the classic k-means algorithm. As the bisecting step select the
+clustering with the “best” performance, bisecting k-means also manages to pro-
+duce relatively consistent results and reduces the initialization issue of regular
+k-means. Another advantage of bisecting k-means clustering technique is that
+it usually creates clusters of relatively uniform size. Regular k-means is known
+to result in clusters of broadly different sizes [40].
+    Algorithm 2 describes bisecting k-means clustering mechanism.
+
+ Algorithm 2: Bisecting k-means clustering algorithm
+  Result: set of k clusters
+  k ← number of clusters;
+  i ← number of iterations (for bisecting step);
+  sim ← distance-based metric ;
+  repeat
+     Pick the cluster with the least cluster sim;
+     repeat
+         Apply the basic k-means algorithm to find 2 sub-clusters;
+     until i times;
+     Take the split that produces the clustering with the highes overall
+      sim;
+  until until k cluster are reached ;
+
+
+3.1.2     Algorithm formal definition
+We now provide the details of our proposed CF algorithm. As previously ex-
+plained, our recommender system has two phases: the model building and the
+
+
+
+                                         22
+generation of the prediction.
+
+   Model Building:
+
+   • Select the number of user-clusters k based on the effect on the recommen-
+     dation accuracy and information retrieval metrics (further explained in
+     Section 3.2), as well as the time performance.
+   • Perform a k-means-like clustering algorithm on the user-item rating ma-
+     trix. The method selection is also going to be based on accuracy, infor-
+     mation retrieval metrics, and time performance.
+
+   • Build the model with the k centroids: C1 , C2 , . . . , Ck , where each Ci is
+     calculated as explained in Equation 3.1.
+
+   Prediciton Generation:
+
+   • Compute the similarity of the target user with each of the cluster centres
+     using the selected similarity measures.
+   • All the users in the cluster are considered as neighbours of the target user
+     ui .
+   • Compute the rating of the target user ui to the item t with one of the
+     following equations:
+                                         PN
+                                          x=1 (R̄Cx ,pt − RCx )simui ,Cx
+                     r̂ui ,pt = R̄ui +          PN                            (3.2)
+                                                  x=1 simui ,Cx
+
+                                               N
+                                               X (R̄C ,p − RC )
+                                                     x   t      x
+                           r̂ui ,pt = R̄ui +                                  (3.3)
+                                               x=1
+                                                     kCx,pt k
+
+      where R̄Ci ,pj refers to the average rating value for all the users grouped in
+      Ci of the item pj , RCx is the average rating value of the cluster Cx among
+      all the items p, and kCx,pt k is the number of users in cluster Cx who have
+      rated the item pt . The equation selection will be based on accuracy and
+      time performance.
+
+    Note that there are several methods for quantifying the goodness of a clus-
+tering algorithm, such as entropy, F measure, overall similarity, among others
+[40]. However, the selection method applied in this project is the quality of the
+system’s recommendation.
+
+
+3.2     Evaluation Algorithm
+Now we will be focusing on evaluating the quality of CF algorithms under cold-
+start conditions. First, it was defined that a cold-start user is considered as such
+when they have between 3 to 16 total rated movies. Given that this is a minimal
+number of ratings, the cross-validation method selected for this experiment was
+the leave-one-out technique. This cross-validation approach leaves one data
+
+
+                                           23
+point out of the training data, which is used as the validation point. This
+process is repeated for all possible combinations of the original information
+sample. Figure 3.3 shows a user with five rated items. On each iteration of the
+process, one item is used as validation and the rest as training. This method is
+done until each observation in the sample is used once as validation and training
+information. Even though this method has a high computational cost, it allows
+the use of larger sets of training rating data.
+
+
+
+
+Figure 3.3: Example of user leave-one-out cross-validation algorithm. The user
+has rated five movies. On each round one element is selected as validation data and the rest are
+used as training data. This process is repeated until each observation in the sample is used once as
+validation and training information.
+
+
+     Now, the users’ training set, U t ⊂ U , and users’ validation set, U v ⊂ U are
+such that U t ∪ U v = U . For a target user ui ∈ U v , the items’ training set,
+Put i ⊂ P , and items’ validation sat, Puvi ⊂ P , are defined as follow:
+
+
+                                    Puvi = {pj |rui ,pj 6= ∗}
+                                    Puvi = {pi |rui ,pi 6= ∗}
+    By using leave-one-out cross validation techique, the following holds:
+
+
+                               U t ∪ U v = U,        Ut ∩ Uv = ∅
+                                  P t ∩ P v = ∅,       |P v | = 1
+   We use the training items of the target user to compute similarities and
+determine the k-neighbours (or the closest cluster), Kui ⊂ U t . The validation
+item is reserved to obtain the quality of the recommendations.
+
+3.2.1      Accuracy metrics
+Accuracy measures are the most used and well-known RSs quality metrics. They
+measure how close our system estimation is to the user’s real preference. Two
+
+
+                                                24
+of the most common accuracy metrics in the RSs field are: mean absolute error
+(MAE) and coverage [13].
+
+Mean Absolute Error
+
+
+    Mean Absolute Error (MAE) refers to the average absolute deviation between
+each predicted rating (r̂u,p ) and the user’s real rating (ru,p ) [8]. Therefore, the
+lower the MAE value, the higher the accuracy of the system.
+    For each targe user ui ∈ U v , we define ui ’s absolute error on an item pi ∈ Puvi
+as:
+
+
+            mui ,pi = |r̂ui ,pi − rui ,pi | ⇐⇒ r̂ui ,pi 6= ∗,
+                                                  mui ,pi ∈ [0, Smax − Smin ]
+                                                                                (3.4)
+                      mui ,pi = rui ,pi ⇐⇒ r̂ui ,pi = ∗
+                           mui ,pi = ∗ ⇐⇒ rui ,pi = ∗
+
+  The MAE of the target user ui is obtained as the average of its mui ,pi . Let
+Mui = mui ,pi 6= ∗, we have:
+                                    1             X
+                          mui =          ×                  mui ,pi             (3.5)
+                                  |Mui |
+                                             mui ,pi ∈Mui
+
+   We define the system’s MAE as:
+                                        1      X
+                                M=           ×     mui                          (3.6)
+                                      |U v |     v
+                                                 ui ∈U
+
+
+Coverage
+
+
+    Coverage refers to a system’s capacity of predicting. In other words, it
+calculates the number of times in which the system can rate an item that has
+not been rated yet by the target user [8]. A RSs is able to predict ui ’s rating
+for a yet unrated item when at least one uj ∈ Kui has evaluated that item.
+    For each targe user ui ∈ U v , we define the ui ’s coveage of an item pi ∈ Puvi
+as the following boolean:
+
+
+                     covui ,pi = 1 ⇐⇒ r̂ui ,pi 6= ∗ ∧ rui ,pi = ∗
+                                                                                (3.7)
+                     covui ,pi = 0 ⇐⇒ r̂ui ,pi = ∗ ∨ rui ,pi 6= ∗
+
+    The coverage of the target user ui is obtained as the proportion of items for
+which the system can predict that the user has not yet rate, over the the total
+of not rated items by the user. Recall that Pui = {p ∈ P |rui ,p 6= ∗} is the set of
+rated itemsby user ui , we have:
+                                             1         X
+                      covui = 100 ×                  ×     cui ,pi              (3.8)
+                                       |P | − |Pui |     v
+                                                         pi ∈P
+
+   We define the system’s coverage as:
+
+
+                                            25
+                   Table 3.1: Confusion matrix of two classes
+
+                                         Relevant       Non-relevant
+                  Recommended               a                b
+                 Not recommended            c                d
+
+
+
+                                       1      X
+                             Cov =          ×     cui                         (3.9)
+                                     |U v |     v
+                                               ui ∈U
+
+with Cov ∈ [0, 100].
+
+3.2.2    Information retrieval metrics
+Information Retrieval (IR) measures are focused on the recommendation of rel-
+evant (or useful) items from a pool, often known as top-N recommendations.
+Two of the most commonly used IR tools are precision and recall [13]. To cal-
+culate these IR metrics, a confusion matrix such as the one shown in Table
+3.1 is used. We refer as relevant items to those which real rating is equal or
+greater than a certain threshold θ. The recommended items are those which
+rating prediction is equal or greater than that same threshold θ. In order to
+get the top-N recommendations, one could estimate the rating for all the yet
+unrated items that the system can predict (coverage), and then get the N items
+with the highest estimation. However, given the high computational cost of
+the leave-one-out cross-validation algorithm, it was decided to pick a less costly
+approach for the top-N recommendation selection. In this project, we pick the
+top-N recommended item from the most popular movies (the ones with two or
+more total ratings and an average rating of 4.5 stars or higher). Then, precision
+and recall are the selected evaluation metrics for the systems’ recommendation
+performance comparison.
+
+
+Precision
+
+
+    Precision refers to the system’s capacity to retrieve relevant recommenda-
+tions out of the total number of recommendatios made [8]. We set θ as the min-
+imum rating value for an item to be considered as relevant and for the system to
+consider that item as recommended. Then, we define Qui = {pi ∈ P v |r̂ui ,pi ≥ θ}
+the set of recommended items (a + b from Table 3.1) for the target user ui , and
+Tui = {pi ∈ P v |rui ,pi ≥ θ}, the set of relevant items (a + c from Table 3.1) for
+the target user ui . Therefore, the precision of ui is:
+
+                                         |Qui ∩ Tui |
+                                xu i =                                      (3.10)
+                                           |Qui |
+    We obtain the system’s precision as the average of all validation user’s pre-
+cision:
+                                    1    X
+                             x=      v
+                                       ×     xui ,                          (3.11)
+                                  |U |     vui ∈U
+
+
+
+                                          26
+Recall
+
+
+   Recall refers to the system’s capacity to retrieve relevant recommendations
+out of the total number of relevant items [8]. Using the same θ define for the
+system’s precision calculation, we have that the recall of the target user ui is:
+
+                                           |Qui ∩ Tui |
+                                   yui =                                              (3.12)
+                                              |Tui |
+   We obtain the system’s recall as the average of all validation user’s recall:
+                                       1    X
+                              y=        v
+                                          ×     yui ,                                 (3.13)
+                                     |U |     v  ui ∈U
+
+
+3.2.3     Running Example
+Let’s consider the recommender system example shown in Table 3.2, with six
+users, 12 items, and a 5-star scale (whole-star ratings only). We establish that
+the validation users, U v , are u1 and u2 . Now, we will evaluate the quality of the
+similarity metrics using the leave-one-out cross-validation method and taking
+k = 2 neighbours.
+
+
+                    Table 3.2: Rating Matrix Running Example
+
+     rui ,pi   p1   p2   p3   p4     p5     p6      p7    p8   p9   p10   p11   p12
+      u1       *    2    *    *      3      5       *     *    3     *     *     *
+      u2       1    *    *    2      5      *       *     *    4     *     5     *
+      u3       *    *    3    *      *      4       *     5    1     *     2     5
+      u4       2    3    *    *      4      *       5     4    *     2     3     1
+      u5       *    3    4    3      *      5       4     *    2     2     3     4
+      u6       5    4    2    3      *      3       2     3    5     3     *     3
+
+    Table 3.3 shows an outline of the process we implement to obtain the MAE,
+Precision, and Recall of JMSD and PIP similarities for user u1 . The first column
+(P V ) describes the validation set, leaving the rest of the rated movies of u1 as
+training items. With each set of training items, the similarities between u1 and
+the training users are computed, using the corresponding similarity measure.
+Column Ku1 refers to the two most similar users, which are the ones employed
+to compute the recommendation, r̂u1 ,pi . The real rating is then provided, show-
+ing the computation of the MAE for u1 for each of the similarity metrics. Last
+two columns, describe the movies that are recommended (Qu1 ) and the ones
+that are in fact relevant (Tu1 ), considering θ = 3. With these indicators, Preci-
+sion and Recall for user u1 are computed.
+
+
+
+
+                                            27
+                                            Table 3.3: MAE for user u1
+
+                                                                                                             Precision   Recall
+Pv      simu1 ,u3   simu1 ,u4   simu1 ,u5      simu1 ,u6          Ku1         r̂u1 ,pi      ru1 ,pi   MAE
+                                                                                                               Qu1        Tu1
+{p2 }    -0.429        0.0         0.1           -0.545        {u5 , u4 }       3.7           2        1.7       1         0
+{p5 }    -0.429        0.0        0.111           -0.9         {u5 , u4 }       3.3           3        0.3       1         1
+{p6 }    -0.375        0.0         0.0           -0.545        {u5 , u3 }       2.7           5        2.3       0         1
+{p9 }      0.0         0.0         0.1           -0.545        {u5 , u4 }       3.3           3        0.3       1         1
+                                                                                            Total     1.15      0.5       0.5
+                                     (a) JMSD
+
+                                                                                                             Precision   Recall
+Pv      simu1 ,u3   simu1 ,u4   simu1 ,u5      simu1 ,u6          Ku1          r̂u1 ,pi     ru1 ,pi   MAE
+                                                                                                               Qu1        Tu1
+{p2 }    0.276        0.0           1.0           0.293        {u6 , u5 }       3.7           2        1.7       1          0
+{p5 }    0.198        0.0           1.0           0.217        {u5 , u6 }        *            3         3        0         1
+{p6 }     0.0        0.74          0.74            1.0         {u6 , u4 }       2.7           5        2.3       0          1
+{p9 }    0.152       0.126          1.0            0.0         {u5, u3}         3.3           3        0.3       1          1
+                                                                                            Total     1.83     0.25       0.25
+                                      (b) PIP
+
+
+                 Table 3.4 specifies the way to obtain the Coverage of JMSD and PIP simi-
+             larities for user u1 with each of their not rated movies. The similarity results
+             are now computed with all the rated movies of the user. Row Ku1 describes
+             the two most similar users, which rated movies are the ones that each system
+             can make a recommendation. In this case, both similarity measures cover the
+             total number of not rated item for u1 (cu1 ,pi = 1), determining coverage of 100%.
+
+
+                                       Table 3.4: Coverage for user u1
+
+                                              JMSD                             PIP
+                      Pu 1                    {p2 , p5 , p6 , p9 }
+                      Ku1                     {u5 , u4 }                       {u5 , u6 }
+                      {pi |covu1 ,pi = 1}     {p1 , p3 , p4 , p7 , p8 , p10 , p11 , p12 }
+                      covu1                   100                              100
+
+                Table 3.5 summarizes the accuracy and information retrieval quality mea-
+             sures results of both distance-based similarity metrics.
+
+
+
+
+                                                            28
+    Table 3.5: Quality measures results
+
+        MAE    Coverage    Precision   Recall
+ u1     1.15     100          0.5        0.5
+ u2     2.33     100         0.25        0.5
+Total   1.74     100        0.375       0.15
+                (a) JMSD
+
+        MAE    Coverage    Precision   Recall
+ u1     1.83     100         0.25       0.25
+ u2     2.33     100         0.25        0.5
+Total   2.08     100         0.25      0.375
+                 (b) PIP
+
+
+
+
+                    29
+Chapter 4
+
+Experiment: MovieLens
+Data
+
+This chapter aims to describe a practical experiment implemented on one of the
+most often used data set for RSs. Our purpose is to evaluate the recommen-
+dation performance of the most commonly used and state-of-the-art similarity
+measures under different data availability conditions. To do so, the open-source
+MovieLens 1M (ML1M) dataset was selected [18], gathered by The GroupLens
+Research Project at the University of Minnesota. MoveLens is a research site
+that uses CF technology to make movie recommendations based on your movie
+ratings [18].
+    ML1M data set contains 1,000,209 anonymous ratings of approximately
+3,950 movies made by 6,040 users. The reason for selecting this data set is
+because it replicates the challenges faced by RSs in real-world scenarios: sparse
+user-item rating matrix, where users only provide a rating for a small proportion
+of items.
+    First, data description and initial analysis are presented in order to have
+a better understanding of the nature of the RSs. Then, a report of how the
+raw data was processed is provided. Given that in a real-world setting, the
+ratings can be very sparse, and most of the collected information comes from
+top-rated items (movies). Therefore, data processing techniques were applied
+in order to extract the relevant information and avoiding the computational
+expensiveness that comes with handling sparse matrices. Finally, we give an
+in-depth explanation of the implementation of the basic and the cluster-based
+CF recommendation algorithms and their evaluation process.
+
+
+4.1     Exploring the Dataset
+ML1M contains three data files: rating file, users file, and movies file. The
+rating file includes the user ID, movie ID, numerical rating, and a timestamp.
+The rating values range from 1 to 5 stars (whole-star ratings only), where 1
+represents the lowest and five the highest level of satisfaction of the movie title
+under evaluation. Each user has at least 20 ratings. The user data file in-
+cludes user ID, gender (denoted by “M” for male and “F” for female), age (in
+ranges), occupation (as group choices) and zip-code. Only the users that pro-
+
+
+                                        30
+                 Table 4.1: An extract from ML1M data files
+
+                  User ID    Movie ID     Rating      Timestamp
+                    306       1097          5         1038664052
+                    306       3784          4          977366699
+                    306       3785          4          977366724
+                    307       3789          5          976485778
+                    307       3932          5          976486449
+                               (a) Rating Data File
+
+               User ID    Gender    Age      Occupation    Zip-code
+                 479        M       25           12         55042
+                 480        F       18            4         55422
+                 481        M       45            7         55115
+                 482        M       25           14         55305
+                 483        M       18           12         55105
+                                (b) User Data File
+
+
+ Movie ID                        Title                                     Genre
+  2908                  Boys Don’t Cry (1999)                             Drama
+  2909        Five Wives, Three Secretaries and Me (1998)               Documentary
+  2910                      Ennui, L’ (1998)                         Drama—Romance
+  2911            Grandfather, The (El Abuelo) (1998)                     Drama
+  2912                     Limey, The (1999)                       Action—Crime—Drama
+                               (c) Movie Data File
+
+
+
+vided demographic information voluntarily are included in this data set. As this
+information is not mandatory, MovieLens does not make any accuracy check.
+The movie information includes the movie ID, movie title (including the year of
+release) and the genre [18]. An extract of these data sets is provided in Table
+4.1.
+    To give us a better idea of the nature of the RSs, we need to explore the
+dataset. Finding out simple information like users’ rating preferences will allow
+getting a deeper understanding of what results to expect from our recommen-
+dation engi
+    Figure 4.1 shows the distribution of the ratings cast in the ML1M dataset.
+One is able to notice that, on average, users tend to focus their votes on the
+higher ranking scores, avoiding the extremes. In particular, users avoid the
+lowest ranking scores resulting in a right skew rating distribution.
+    Figure 4.2 shows the arithmetic average and the standard deviation of the
+ratings cast in the ML1M dataset. In Figure 4.2a, it is shown the amount of
+items with an average rating below 2 or above 4. Most of the movies’ average
+ratings are concentrated in the values between 3 and 4. The standard deviation
+ilustrated in Figure 4.2b reflects that the variation of the users’ rating is low,
+presenting a maximum difference of around 1.5 stars.
+    Once the user-item rating matrix is generated, the sparsines of the data
+becomes clear. An extract of this matrix is probided in Table 4.2. As a real
+world setting, the vast majority of the users rate a small number of movies and
+
+
+                                        31
+             Figure 4.1: Rating distribution on the ML1M data set
+
+
+
+
+(a) Arithmetic average of ML1M dataset (b) Standard deviation of ML1M dataset
+ratings                                ratings
+
+Figure 4.2: Arithmetic average and standard deviation of the rating on the
+ML1M dataset
+
+
+only the top-rated movies are the ones that have the most amount of collected
+information. Therefore, we are facing to an extremely sparse matrix with more
+than 95% of missing value entries 1 . Figure 4.3 shows the rating distribution
+among users and movies. In here, one is able to notice that a large fraction of
+movies and users have few associated ratings: 50% of the users rated less than
+100 movies, and 60% of movies have 200 or less ratings.
+
+4.1.1     Dealing with Sparse Matrices
+As shown in the previous section, we are dealing with a user-item rating matrix
+that contains many zero elements, so-called sparse matrix. Before building the
+recommendation system, we need to find a way to set up the data, while reducing
+the storage and computing time that relates to handling null information.
+   Given the amount of information we are dealing with, the user-rating matrix
+   1 The sparsity of the matrix can be calculated by finding the density of the matrix and
+
+substracting it from one.
+
+
+
+                                           32
+             Table 4.2: An extract from ML1M user-rating matrix
+
+              Movie ID     1   2   3   4    5   6   7   8   9   10
+              User ID
+                 1         *   *   *   5    *   3   *   *   *   *
+                 2         *   *   *   *    *   *   *   *   *   *
+                 3         4   *   *   *    *   *   *   *   *   *
+                 4         *   *   *   *    *   *   *   *   *   *
+                 5         *   *   *   *    *   *   *   4   *   *
+
+
+
+
+           Figure 4.3: Rating distribution among users and movies
+
+
+can be fit into memory; however, performing operations on this matrix involves
+a high time complexity. In other words, we will be implementing many hours
+long operations across a matrix where the bulk of the computation consists of
+multiplying and adding zero operands.
+    What we need to do is find a way to storage and efficiently retrieve our
+user-item rating information. Our information comes in the form of a tuple of
+keys (user, movie) associated with a value (rating). In some cases, we might
+be interested in retrieving general information, such as all the rating a user has
+made or all the ratings that certain movie has received. Some other times we
+might need a more especific consult, such as the rating a particular user made
+for a certain movie. Therefore, we need the options to make a fast lookup for
+our data, based on a custom key. For this type of data structures, python has
+a very efficient data structure called “dictionary”. A Python dictionary maps
+a set of keys to a set of values (each key to a value); this association is called
+“key-value pair” [15].
+    On this light, we created two dictionaries of dictionaries. The first one is a
+movie rating dictionary (Algorithm 3); first, movies are set as keys, and each
+value is another dictionary formed by user-rating as the key-value pair. The
+second dictionary is about user ratings (Algorithm 4), so we set users as keys,
+and the value is another dictionary of movie-rating as the key-value pair.
+
+
+
+                                       33
+ Algorithm 3: Movie Rating Dictionary
+  Result: movie dictionary
+  rating df ← data frame with user, movie title, and rating as columns ;
+  for title ∈ movie titles do
+     df = rating df [movie title == title] extract all the ratings of the
+       corresponding movie title;
+     inner dict = df [[0 user ID0 ,0 rating 0 ]].set index(0 user ID0 ).to dict()
+       dictionary with user-rating as key-value pair;
+     movie dictionary[title] = inner dict
+  end
+
+ Algorithm 4: User Rating Dictionary
+  Result: user dictionary
+  rating df ← data frame with user, movie title, and rating as columns ;
+  for user ∈ users ID do
+     df = rating df [user ID == user] extract all the ratings of the
+       corresponding user ID;
+     inner dict =
+       df [[0 movie title0 ,0 rating 0 ]].set index(0 movie title0 ).to dict()
+       dictionary with movie-rating as key-value pair;
+     user dictionary[title] = inner dict
+  end
+    It is important to note that there are some libraries in python that offer data
+structure to store and perform complex computations with sparse matrixes,
+such as SciPy. This software has proven to be extremely efficient; however,
+our selected state-of-the-art similarity measures have not yet been developed in
+any python library. Therefore, we have relied on other data structures to store
+the rating information, as well as to compute the similarities, neighbouring,
+and clustering calculations from scratch. Further explanation is given in the
+following section.
+
+
+4.2     CF Algorithms Implementation
+In this section, we explain the implementation of the basic and cluster-based
+CF recommendation techniques on the ML1M dataset. As described in previ-
+ous chapters, CF algorithms base their recommendations on other users’ ratings.
+These systems employ similarity measures to find a set of most similar neigh-
+bours to the target user ui . Once the target user’s neighbourhood is formed,
+the system produces a numerical value, r̂ui ,pj , indicating the predicted score of
+the item pj .
+   To carry out the CF recommender algorithms, we used Python as our pri-
+mary programming language. Specifically, all of our code was implemented
+in Python 3.6. Additional to the python’s standard library, some of the main
+external libraries that we used are NumPy/SciPy (numerical and scientific funci-
+ton libraries) and Pandas (high-performance data structures and data analysis
+tools). These data analysis libraries are open source and provide easy-to-use
+data structures and tools for data munging, preparation, and analysis. For
+additional data preprocessing and machine learning tools, we also relied on
+
+
+                                        34
+Scikit-learn library.
+    Different python libraries work with the commonly used similarity measures,
+such as Euclidean, COS, and COR distances. However, some of our selected
+similarity measures have not yet been implemented. Therefore, in order to make
+a fair comparison of quality and computational time, it was decided to create
+our similarity, evaluation, and clustering functions, using the movies and users
+dictionaries resulting from Algorithm 3 and 4, respectively.
+
+4.2.1    Similarity Functions
+After the rating information has been preprocessed, and the dictionaries were
+created, we continue to compute similarities between users. This work is focused
+on two sets of similarity measures; the first set is formed by the most commonly
+used similarity algorithms: COS and COR. The second set refers to the cold-
+start and state-of-the-art metrics: JMSD and PIP.
+    To compute the selected similarity measures between two users, u and v, we
+created a set of functions. As displayed in Figure 4.4, each of these functions
+receive the training and validation users’ dictionaries as inputs. These functions
+start by creating a tuple of training and testing user pairs; then, they retrieve
+the users’ rating information out of each dictionary. This extraction gives two
+dictionaries of movies and rating value as key-value pairs, which we are going
+to be referred to as dictu and dictv . The functions loop into all combinations
+of training and validation user pairs and finalize by returning a dictionary of
+dictionaries. The main key of this dictionary is defined by the validation user-id.
+The training user-id are the keys of the second dictionary, and it is mapped to
+the similarity value. The code of each function is provided in Appendix C.1.
+
+   • cor sim measures the linear correlation between the rating vectors of u
+     and v. It starts by averaging all the rating values of dictu and dictv . Then,
+     we select and centralize the rating values in dictu and dictv which keys
+     (movies) ∈ I, the common rated items. Finally, function cor sim gives
+     COR similarity according to Equation 2.1.
+   • cos sim looks at the angle between the rating vectors of u and v. To do
+     this, we compute the magnitude of the rating vectors by using the norm
+     function provided by the N umpy library on the values of dictu and dictv .
+     Then, we summarise this rating dictionaries to the rating values which
+     keys (movies) ∈ I, the common rated items. Finally cos sim function
+     provides COS by applying Equation 2.2.
+   • To calculate JMSD similarity metric, we need to compute two measures:
+     the common rated items information provided by the Jaccard coefficient,
+     and the rating numerical information introduced by the MSD value.
+
+        – jacc sim function creates a set of dictu and dictv keys (movies),
+          which allows us to make a union and intersection cardinality count.
+          With this set operations, we compute the Jaccard coefficient accord-
+          ing to Equations 2.3.
+        – msd sim creates a list of ratings per user, by selecting the values in
+          dictu and dictv which keys (movies) ∈ I, the common rated items.
+          We now obtain MSD measure by applying Equation 2.4.
+
+
+                                        35
+              Figure 4.4: Similarity Functions Framework
+
+
+  With these two functions, we have the necessary information to get JMSD
+  similarity measure obtained as described in Equation 2.5.
+• pip sim function is the only one that requires a third input, the movie
+  dictionary made out of the training users rating information (Algorithm
+  3). As described in Section 2.2.2, PIP similarity measure is formed by
+  three factors: Proximity, Impact, and Popularity. These factors are com-
+  puted per common rated movie, and they depend on the rating scale.
+  Therefore, the function pip sim starts by specifying the rating scale and
+  summarising dictu and dictv to the rating values which keys (movies) ∈ I,
+  the common rated items. We followed by looping through all the co-rated
+  movies (keys) and measuring the preference or dislike reflected on the rat-
+  ings of u and v, according to the Impact formula detailed in Equation
+  B.4. Then, the distance between the rating is computed, as showed in
+  Equation B.3. Then, by selecting the corresponding key in the movie
+  dictionary (Algorithm 3), we retrieved the average rating of the training
+  users fro the movie in reference. With this average evaluation, we measure
+  the distance of each rating to this value as detailed in Equation B.5. The
+  pip sim function, appends each of the values into a list to finally return
+  the product shown in Equation B.6.
+
+
+
+
+                                   36
+4.2.2    Evaluation Functions
+  • recommender eval 2 is a function that computes the system’s MAE for a
+    range of 100 to 3,000 (step 100) nearest neighbours. This function requires
+    six arguments: the similarity measure to be implemented, training and
+    validations users dictionaries, training and validation movies dictionaries,
+    and cold start parameters. The cold-start parameter indicates the number
+    of total rated movies to take from each validation user in order to replicate
+    user cold-start conditions, which we use to evaluate the similarity measures
+    in different data availability scenarios.
+     recommender eval function loops through all the validation users and start
+     by randomly selecting the number of movies defined in the cold-start pa-
+     rameter out of the rated items (that can range from 20 to 38 total rated
+     movies). A seed was fixed to allow reproducibility of the results. Then,
+     the leave-one-out cross-validation process starts when one of the randomly
+     selected movies is defined as the validation at a time, and the complement
+     movies are used as training items. Then, the function continues to com-
+     pute the specified similarity metric and select the k most similar users,
+     Kui . This selection is made by sorting the similarity dictionary, using
+     islice function from itertools library, and extracting the result into a list.
+     Then, by using the training movies dictionary, we retrieve the users that
+     have rated the validation movie among Kui . This information is used
+     to compute a centralized weighted average rating estimation. Then, the
+     MAE of each validation user is computed according to Equation 3.5, ap-
+     pended into a list and stored into a dictionary, where k, the number of
+     users selected to estimate the rating are used as keys. This process is
+     repeated for all the validation users and all the values of k as nearest
+     neighbours. recommender eval function finally returns the system’s MAE
+     as dictionary with the average values among each K value, according to
+     Equation 3.6.
+  • recommender eval2 3 is a function that computes the system’s cover-
+    age, precision, and recall for a range of 2, 500 up to 3,000 (step 500)
+    nearest neighbours. Similarly to recommender eval, this function requires
+    six arguments: the similarity measure to be implemented, training and
+    validations users dictionaries, training and validation movies dictionaries,
+    and cold start parameters. Then, a variable theta = 4 is defined, which
+    works as a threshold for precision and recall calculations.
+     The initial process of this function is similar to recommender eval. How-
+     ever, this time, the similarities are computed with all the cold-start movies
+     serving as training items. After sorting the similarity dictionary using is-
+     lice function, and selecting the k most similar users, Kui , recommender eval2
+     function starts with the coverage calculation. To do so, we need the fol-
+     lowing list of movies: i) Kui rated movies, and ii) validation items of
+     each target user. We retrieve the total number of movies rated by Kui
+     by appending each of the keys of the training user dictionary. We define
+     as can recommend the movies that the system is able to make a rating
+     estimation of Kui the training items of the target user. The movies
+  2 Code provided in Appendix C.2.
+  3 Code provided in Appendix C.2.
+
+
+
+
+                                       37
+     that the target user has not yet rated, defined as not watched is com-
+     puted as the difference between all of the movies in the system, minus
+     the training items. Finally, coverage is obtained as the fraction between
+     kcan recommendk/knot watcherk, as described in Equation 3.8.
+     For the calculation of precision and recall metrics, we need a selection
+     of the top-N items, as well as the validation items to select the relevant
+     movies, {pj |rui ,pj >= θ, pj ∈ I V }. First, we summarise the can recommend
+     list, to the movies that are in the validation items. Once this is done, we
+     now select the most popular movies out of this list (please refer to Sec-
+     tion 3.2.2 for an explanation of the top-N recommendations selection).
+     The function now proceeds to estimate each movie rating by applying a
+     centralized weighted average. We now create the list recommended with
+     those movies which rating estimation is ≥ θ, and relevant recommend as
+     the intersection of the lists relevant and recommended. Finally, precision
+     an recall are calculated by applying Equation 3.10 and 3.12, respectively.
+     These processes are repeated for all the validation users and all the values
+     of k as nearest neighbours. recommender eval2 function returns a dictio-
+     nary with the name of evaluation metric as the key (‘cov’, ‘prec’, ‘rec’)
+     and a list of the average value of each evaluation metric as paired values;
+     one for each K.
+
+    Figure 4.5 shows how rating estimations and recommendations are computed
+and evaluated under the basic CF algorithm. This process was done for four
+similarity measures, 1,205 validation users in this research work, and a range
+of 100 to 3,000 (step 100) KNN for accuracy evaluation and 2, 500 up to 3,000
+(step 500) for coverage and IR metrics.
+
+4.2.3    Clustering Functions
+   • kMeans improved 4 is a function that implements the classic k-means
+     clustering algorithm to a user-item rating matrix with a predetermined
+     distance-based similarity metric. This function requires four arguments:
+     the training rating matrix, the training user dictionaries (Algorithm 4),
+     K number of clusters, and the distance-based similarity measure to be
+     implemented. The first step of this function is to create a matrix with two
+     columns and m rows, where m is the total number of training users. We
+     are going to refer to this m × 2 matrix as clusterAssessment. In the first
+     column of this matrix, the cluster number will be stored, while the second
+     column will refer to the similarity value of each user to its assigned cluster
+     centre.
+     kMeans improved function starts clustering the users by first selecting K
+     center points out of the user-item rating matrix. This selection is made
+     following the KA initialisation method described in Listing 4.1 for the
+     basic k-means clustering. However, when implementing the bisecting k-
+     means clustering technique, the initial centres’ selection is made at ran-
+     dom according to the Listing 4.2. As explained in Section 2.3.1, both
+     initialisation techniques proved to be the most effective ones when using
+  4 Code provided in Appendix C.3.1.
+
+
+
+
+                                       38
+         Figure 4.5: Classic CF Algorithm Implementation Process
+
+
+     a k-means like clustering algorithms. Nevertheless, as basic k-means tech-
+     nique makes the entire center selection at once, we decided to apply the
+     KA algorithm to improve convergence. On the other hand, bisecting k-
+     means implements a bisecting step on each split; therefore, we were able
+     to work with a random inisialisation. Then, the function follows to calcu-
+     late the user’s distance to each centre, and assigning them to the closest
+     one. If the at least one user is assigned to a different cluster than the one
+     in clusterAssessment, a boolean variable named clusterChanged is defined
+     as “True”. All the current cluster assignments and similarity values are
+     updated in clusterAssessment matrix. The centres are recomputed as the
+     average rating of all the users in the group. This process is repeated while
+     clusterChanged is still defined as “True” or 300 iterations are reached.
+     Finally, kMeans improved function returns a data frame with a centroids
+     information (average ratings) and the clusterAssessment matrix.
+
+
+1    def KACent ( df , k , distMethods , user_dic ) :
+2        centroids = df . iloc [ np . random . choice ( df . shape [0] , size =1 ,
+         replace = False ) ]. copy ()
+3        while len ( centroids ) < k :
+4            remainings = list ( df . drop ( list ( centroids . index ) ) . index
+         )
+5            C = {}
+6            for i in remainings :
+7                  Ci = 0
+8                  maxSim = - np . inf
+9                  for j in list ( centroids . index ) :
+10                       distJI = distMethods ( user_dic [ centroids . loc [j , ’
+
+
+                                       39
+            userId ’]] , df . loc [i , ’ userId ’] , user_dic )
+   11                          if distJI > maxSim :
+   12                               maxSim = distJI
+   13                   for v in remainings :
+   14                          distVI = - distMethods ( user_dic [ df . loc [v , ’ userId ’
+            ]] , df . loc [i , ’ userId ’] , user_dic )
+   15                          Ci += max ( maxSim - distVI , 0)
+   16
+   17                  C . update ({ i : Ci })
+   18
+   19            new_c = max ( C . items () , key = operator . itemgetter (1) ) [0]
+   20            centroids = centroids . append ( df . loc [ new_c ]. copy () )
+   21        return centroids
+               Listing 4.1: KA Centres Initialisation Function
+
+
+
+   1    def randCent ( df , k ) :
+   2        centroids = df . iloc [ np . random . choice ( df . shape [0] , size =k ,
+            replace = False ) ]. copy ()
+   3        return centroids
+             Listing 4.2: Random Centres Initialisation Function
+
+   • bisecting kMeans improved 5 function applies bisecting k-means algo-
+     rithm to a user-item rating matrix with a selected distance-based similarity
+     metric. To do so, the funciton requires the same arguments kMeans improved
+     function plus numIterations, which refers to the number of times that
+     the bisecting step is repeted, as described in Algorithm 2. Similar to
+     kMeans improved function, the m × 2 matrix clusterAssessment is cre-
+     ated. Additionally, the function creates a list of centroids to store the
+     evaluated points.
+        bisecting kMeans improved function starts the clustering algorithm by im-
+        plementing kMeans improved function to create two clusters from the
+        largest available cluster. This process is repeated numIterations times,
+        and the clustering split resulting in the highest cumulative similarity is
+        the selected one. This information is updated into the clusterAssment
+        matrix and the centroids list. Then, the bisecting step and the clus-
+        ter selection step is repeated numIterations times until the K clusters are
+        reached. Finally,kMeans improved returns a data frame with the centroids
+        information (average ratings) and the clusterAssment matrix.
+
+    For some computations of the cluster-based algorithms, we applied minor
+changes to the similarity and evaluation functions previously explained. How-
+ever, as shown in Figure 4.6, the overall functionality, and implementation of
+the functions over the basic and cluster-based CF algorithms are similar. This
+process is done for the cold-start similarity measures, 1,205 validation users in
+this research work, and a range of 2 to 10 (step 2) clusters.
+    Even after our attempts to optimize the code, the algorithms still needed
+quite some time to process. Therefore, it was decided to parallelize the opera-
+tions and improve the runtime performance.
+
+  5 Code provided in Appendix C.3.2.
+
+
+
+
+                                            40
+                                              (b) Cluster-based CF algorithm with cen-
+                                              tralized average rating estimation
+(a) Cluster-based CF algorithm with cen-
+tralized weighted average rating estimation
+
+      Figure 4.6: Cluster-based CF Algorithm’s Implementation Process
+
+
+
+
+                                         41
+Chapter 5
+
+Optimal Configuration
+
+As further research is made to advance the existing recommendation methods,
+many of the new techiques will claim improving the accuracy of the predicitons.
+Therefore, to present an effective evaluation research is crucial to implement
+methods that realistically and acurrately assess the recommendation perfor-
+mance. In this research work we evaluate different CF algorithms using offline
+experiments on a collection of real-users’ profiles, containing explicit movie rat-
+ings. Even though offline experiments have some limitations, they are a well
+accepted in the research community [19]
+    In this section, we evaluate the properties of the proposed cluster-based CF
+algorithms. As discussed in Section 3.1, we are implementing a k-means-like
+clustering algorithm with JMSD and PIP similarity metrics. We aim to select
+the systems’ configuration that presents the best performance under each of
+these cold-start similarity metrics. Then, the optimal cluster-based configura-
+tions will be further analysed and compared against the basic CF recommenda-
+tion algorithms, to evaluate their effectiveness on the ML1M dataset.
+    As ML1M dataset contains only users with 20 or more votes, we removed
+votes from the users with the least number of ratings in order to replicate cold-
+start users. We selected all the users with 20 to 38 reatings as the testing set,
+which represent 20% of the total number of users. Then, we randomly removed
+between 4 to 35 votes, leaving them with 3 to 16 total rated movies. A series
+of 2 to 10 clusters (step 2) were created, and we made use of all the cold-start
+users (3 to 16 total ratings) as validations set1 .
+
+
+5.1       Cluster-based JMSD CF Algorithm
+We start by implementing k-mean like clustering algorithms in combination with
+JMS similarity measure. As previously stated, some of the main drawbacks of
+the k-means clustering algorithm are that it gets different size of clusters, and
+it can produce empty clusters. The latter became apparent when combining
+JMSD metric with a basic k-means algorithm and KA initialisation approach.
+   1 Individual experiments were held first by limiting all of the validations users to have a
+
+maximum of three ratings and applying leave-one-out cross-validation on the items. Then,
+the ratings were increased to four, five, and so on, up until we reached a maximum of 16
+ratings on all validation users, repeating the cross-validation process. The final results are an
+average of all of the 14 experiments with different data availability.
+
+
+                                               42
+Under these criteria, we were able to create a maximum of two clusters. JMSD
+similarity may be creating dense areas of users that are hard to separate from
+the very beginning, leading to an empty clustering creation when we want to
+group the rating information in more than two groups. Let us give an example
+of this phenomenon by considering the two items and seven users system shown
+in Figure 5.1. The initial set of ratings is shown in Figure 5.1a, which we want to
+cluster in three groups. Now, let us assume that the initial centres are points 1,
+6, and 7, as shown in Figure 5.1b. After the first clusterin iteration, points 1,2,3
+and 4 will be in one group, 5 and 7 in other group and point 6 is forming its own
+cluster; the centres of the clusters are recalculated and shown in Figure 5.1c.
+Now, after the second clustering iteration, point 5 moves to the blue cluster and
+point 7 moves to the yellow cluster, leading to an empty cluster as shown in
+Figure 5.1d.
+
+
+
+
+       (a) Initial two rating matrix               (b) Centres Initialisation
+
+
+
+
+       (c) First clustering iteration           (d) Second clustering iteration
+
+                 Figure 5.1: K-means empty clustering example
+
+    Table 5.1 shows the recommendations performance of clustering the user-
+item rating matrix in two groups with the following methods: k-means with
+Equation 3.2 (KMW Avg ), k-means clustering technique with Equation 3.3 (KMAvg ),
+bisecting k-means with Equitation 3.2 (BMW Avg ), and bisecting k-means with
+Equation 3.3 (BMAvg ). In here, we can see that both clustering methods
+have a better performance when implementing Equation 3.3. Even though
+
+
+                                        43
+KMAvg technique and BMAvg methods show really similar performance, the
+latter presents slightly better result.
+
+                          MAE      Cov     Prec (%)    Recall (%)
+             KMW Avg      2.93    97.28      5.77         0.65
+             KMAvg        0.83    97.28     13.93         1.80
+             BMW Avg      1.63    97.35      5.74         0.64
+              BMAvg       0.83    97.35     14.05        1.85
+
+Table 5.1: Quality measures of clustering the user-item rating matrix in two
+groups with JMSD similarity metric
+
+    Now, we continue analysing the recommendation performance of bisecting k-
+means JMSD CF algorithms under different cluster sizes. Figure 5.2 compares
+the quality of this type of system with an average rating estimation method
+(Equation 3.3) and with a weighted average one (Equation 3.2). Figure 5.2a
+reflects a dominance in accuracy (lower MAE) of the predictions of BMAvg
+method when applied to cold-start users. This dominance is sustained over all
+the different number of evaluated clusters.
+    Figure 5.2b displays the coverage of this cluster-based JMSD CF algorithm.
+Coverage measure is a function of the number of items that a system can recom-
+mend, so is not influenced by the recommendation estimation formula. Hence
+Figure 5.2b show a unique line for the bisecting k-means clustering technique.
+Given that JMSD similarity measure gives a higher weight to neighbours who
+have a similar number of votes by using the Jaccard coefficient, it is expected
+that this coverage is lower than other methods. Further analysis is made in the
+following sections.
+    Figure 5.2c reflects the quality of the recommendations measured by the
+proportion of relevant recommendations over the recommendations made. In
+here, BMAvg presents a higher precision over the lower number of cluster and
+is slightly overpassed by BVW Avg when six or more clusters are made. Is in-
+teresting to see that the general behavior of the precision rate increases when
+the number of clusters is higher. Therefore, the less the neighbours, the higher
+the precision. By analysing Figure 5.2d, we can determine that the proportion
+of relevant recommendations over the number of relevant items highly improves
+by using BMAvg . BMW Avg method shows a slightly greater recall only for the
+highest number of clusters.
+
+
+
+
+                                      44
+     (a) Cluster-based JMSD CF algorithm MAE comparison             (b) Cluster-based JMSD CF algorithm Coverage comparison
+
+
+
+
+   (c) Cluster-based JMSD CF algorithm Precision comparison          (d) Cluster-based JMSD CF algorithm Recall comparison
+
+Figure 5.2: (a) MAE, (b) coverage, (c) precision, and (d) recall obtained by implementing Bisecting k-means JMSD CF
+algorithm on ML1M database. Individual experiments (x-axis) of k-centres (# of clusters) (k ∈ (2, 4, ..., 10)). 20% of
+validations users (set of validation cold-start user is formed only with those rated a maximum of 38 movies, randomly
+removing some votes to have a total of 3 to 16 ratings), leave-one-out cross-validation applied to the items, precision and
+recall threshold
+
+                           Finally, Figure 5.3 presents a runtime comparison between the two recom-
+                       mendation estimation methods. In here, we can observe that by implementing
+                       the average rating estimation method, not only the bisecting k-means JMSD CF
+                       algorithm achieves a higher recommendation quality, but also retrieves rating
+                       estimations 97% faster than the weighted average.
+
+
+
+
+                                                              45
+         Figure 5.3: Bisecting k-means JMSD CF Runtime in seconds
+
+    With the previous analysis, we can conclude that when using the JMSD
+similarity measure, BMAvg CF algorithm presents a higher recommendation
+quality and faster recommendation retrieval. This recommendation algorithm
+is the first optimal cluster-based configuration selection. Further analysis is held
+in the next experiments.
+
+
+5.2     Cluster-based PIP CF Algorithm
+When using PIP similarity measure to cluster the user-rating matrix, both algo-
+rithms, basic k-means, and bisecting k-means were able to create a range of two
+to ten groups (step 2). In order to select the best clustering technique under
+PIP metric, we implement the same recommendation quality analysis held for
+JMSD similarity metric.
+    Figure 5.4 shows a comparison of the accuracy of the k-means-like clustering
+techniques with PIP CF system. In here we can observe that when grouping the
+rating matrix in 2 or 3 groups, BMAvg and KMAvg are the recommendations
+techniques that reflect a higher accuracy (lower MAE). When increasing the
+number of clusters, BMAvg system continued to show the best accuracy to be
+closely followed by BMW Avg .
+    Figure 5.4b compares the coverage of the cluster-based PIP CF algorithms.
+As previously stated, coverage is independent of the recommendation estimation
+formula. Therefore, Figure 5.4b displays a line per clustering technique. In
+here, the coverage between both clustering methods appears to be very similar
+when a lower number of clusters are made. However, the difference between
+BM and KM techniques increases when using, showing a slightly greater item
+recommendation capacity when using KM clustering algorithm. This difference
+may be because KM clusters’ sizes are bigger than the clusters made with BM
+technique. The average number of neighbors per cluster difference is shown in
+Figure 5.5.
+    By analysing Figure 5.4c, we can observe that the recall of the four cluster-
+based methods is very similar when the number of clusters is low. While the
+
+
+                                        46
+                       number of clusters increases, there is a reduction in the proportion of relevant
+                       recommendations over the number of relevant items, being the BMavg method
+                       the one that overperforms the other techniques for the entire number of clusters
+                       considered. When comparing recall measures displayed at Figure 5.4d, we see
+                       that KMAvg and BMAvg have an increasing performance up to 4 clusters, and
+                       after that declines. On the other hand, KMW Avg and BMW Avg present a
+                       decreasing recall, being BMW Avg recall level the highest among all the evaluated
+                       number of clusters.
+
+
+
+
+      (a) Cluster-based PIP CF algorithm MAE comparison              (b) Cluster-based PIP CF algorithm Coverage comparison
+
+
+
+
+    (c) Cluster-based PIP CF algorithm Precision comparison            (d) Cluster-based PIP CF algorithm Recall comparison
+
+Figure 5.4: (a) MAE, (b) coverage, (c) precision, and (d) recall obtained by implementing basic k-means and Bisecting k-
+means PIP CF algorithm on ML1M database. Individual experiments (x-axis) of k-centres (# of clusters) (k ∈ (2, 4, ..., 10)).
+20% of validations users (set of validation cold-start user is formed only with those rated a maximum of 38 movies, randomly
+removing some votes to have a total of 3 to 16 ratings), leave-one-out cross-validation applied to the items, precision and
+recall threshold
+
+
+
+                                                              47
+Figure 5.5: Average number of neighbours per cluster on Cluster-based PIP CF
+algorithms
+
+    Taking into account the average number of neighbors per cluster shown in
+Figure 5.5 and the evaluated properties in Figures 5.4c and 5.4d, it is noteworthy
+that, in general, there is an inverse relationship between the neighbourhood
+size and the precision and recall levels of the evaluated cluster-based PIP CF
+algorithms.
+    Figure 6.2 presents a runtime comparison between the PIP-based methods.
+In here, we can observe that by implementing the average rating estimation
+method, the rating is retrieved almost immediately. The weighted average meth-
+ods have, on average, a 98% higher running time.
+
+
+
+
+      Figure 5.6: Cluster-based PIP CF algorithms Runtime in seconds
+
+   The cluster-based algorithm, when using the PIP similarity measure, pre-
+sented a trade-off between accuracy, information retrieval, and runtime. Even
+
+
+                                       48
+though KMW Avg showed a higher recall, it does not compensate for the loss of
+accuracy, precision, and runtime efficiency; therefore, we will no longer consider
+this algorithm. BMAvg , on the other hand, presented the lowest MAE and the
+highest level of precision, combined with a good time performance. BMW Avg
+and KMAvg presented a close accuracy to BMAvg . However, the increased run-
+time of BMW Avg is a big downside. Therefore, the selected cluster-based PIP
+CF algorithms are BMAvg and KMAvg .
+
+
+5.3       Cluster-based CF Selection
+Table 5.2 presents a comparison between the cluster-based CF algorithms se-
+lected on the previous sections. In here, one can notice that JM SD BMAvg
+technique presents the best performance when two clusters are made. However,
+the quality of the recommendations of this cluster-based approach rapidly de-
+creases when the number of clusters increases. When implementing P IP BMAvg
+and P IP KMAvg techniques, there is still a loss of accuracy and information
+retrieval quality when clustering the rating matrix in more groups, and therefore
+using less number of neighbours to estimate the recommendations. Nevertheless,
+the decreasing rate is lower than when using JMSD similarity, and in particular,
+the MAE, precision, and recall have a steady behavior.
+
+ Clusters     Technique         MAE     Coverage    Precision (%)    Recall (%)
+            JM SD BMAvg         0.83    97.35       14.05            1.85
+      2      P IP BMAvg         0.84    97.06       10.15            1.50
+             P IP KMAvg         0.83    97.04       10.12            1.51
+            JM SD BMAvg         1.02    81.67       9.52             1.21
+      4      P IP BMAvg         0.84    92.96       9.62             1.64
+             P IP KMAvg         0.85    93.47       8.62             1.64
+            JM SD BMAvg         1.52    49.05       9.97             1.08
+      6      P IP BMAvg         0.85    87.91       8.01             1.36
+             P IP KMAvg         0.86    90.12       6.54             1.30
+            JM SD BMAvg         1.68    50.23       7.24             1.05
+      8      P IP BMAvg         0.85    86.25       7.72             1.13
+             P IP KMAvg         0.86    87.20       5.86             1.10
+            JM SD BMAvg         2.36    21.38       33.60            0.92
+    10       P IP BMAvg         0.86    83.20       8.02             1.10
+             P IP KMAvg         0.87    85.83       5.32             1.27
+
+Table 5.2: Comparative table of the recommendation quality of cluster-based
+CF algorthms
+
+    With this analysis, it was decided to select P IP BMAvg and P IP KMAvg
+as the optimal configurations to be compared with basic CF algorithms. Further
+experiments are held in the upcoming section.
+
+
+
+
+                                       49
+Chapter 6
+
+Evaluation
+
+Once the optimal cluster-based CF algorithms were selected, we continue to
+prove their effectiveness by comparing their recommendation performance against
+basic CF algorithms. To do so, we performed two experiments focusing on test-
+ing the quality of the recommendations to cold-start users. As explained in
+the previous chapter, we simulated artificial cold-start situations by randomly
+removing votes from 20% of the users that belong to our validation set.
+    In this chapter, we present the implementation of offline experiments to
+evaluate the quality of the recommendations drawn from different CF techniques
+on the ML1M dataset. All the CF algorithms are evaluated in terms of MAE,
+coverage, precision, and recall, using leave-one-out cross-validation for the items.
+A detailed description of the calculation of each of these metrics is given in
+Section 6.
+    The first offline experiment compares the effectiveness of COR, COS, PIP,
+and JMSD using the basic CF recommendation technique. The similarity mea-
+sure that presented the best performance is then considered as a benchmark to
+be compared with the CF configuration proposed in this project. Hence, the
+second experiment compares the quality of the recommendation of the most
+effective basic CF algorithm and the most effective cluster-based CF configura-
+tions. In order for them to be comparable, the number of neighbours used for
+prediction generation on both CF algorithms was approximately the same.
+
+
+6.1      Basic CF Evaluation
+In this experiment, we aim to evaluate the effectiveness of the selected cold-start
+similarity metrics against the most commonly used in the field of CF: COR and
+COS. Therefore, we will implement a basis CF algorithm with all four selected
+metrics throughout a range of a different number of neighbours. To evaluate the
+quality of each metric, we used 20% of testing users, leaving the remaining 80%
+of the users to train each CF algorithm. Note that the 20% of the validation
+users is formed only with those rated a maximum of 38 movies and that we
+randomly removed some of the votes to recreate cold-start conditions.
+    This experiment averages all of the cold-start users1 (3 to 16 total ratings)
+  1 Individual experiments were held first by limiting all of the validations users to have a
+
+maximum of three ratings and applying leave-one-out cross-validation on the items. Then,
+
+
+
+                                             50
+                       quality results for a range of 2, 100 to 3,000 nearest neighbours, step 100. Once
+                       we observe the evolution of the quality of the recommendations of all the selected
+                       similarity metrics, the one that presents the best performance will become a
+                       benchmark to compare with our the cluster-based CF algorithm proposed in
+                       this work.
+
+
+
+
+            (a) Basic CF algorithm MAE comparison                                     (b) Basic CF algorithm Coverage comparison
+
+
+
+
+          (c) Basic CF algorithm Precision comparison                                  (d) Basic CF algorithm Recall comparison
+
+Figure 6.1: (a) MAE, (b) coverage, (c) precision, and (d) recall obtained by implementing basic CF algorithm on ML1M
+database. Individual experiments (x-axis) of k-neighbours, k ∈ (2, 100, 200, ..., 3, 000). 20% of validations users (set of
+validation cold-start user is formed only with those rated a maximum of 38 movies, randomly removing some votes to have
+a total of 3 to 16 ratings), leave-one-out cross-validation applied to the items, precision and recall threshold θ = 4
+
+                           Figure 6.1 shows the change in performance of each of the selected similarity
+                       the ratings were increased to four, five, and so on, up until we reached a maximum of 16
+                       ratings on all validation users, repeating the cross-validation process. The final results are an
+                       average of all of the 14 experiments with different data availability.
+
+
+                                                                      51
+metrics on the ML1M dataset. From Figure 6.1a, we see how PIP similarity
+measure provides more accurate results than the other metrics. In Figure 6.1b,
+PIP measure again overperforms the other similarity metrics. It is noteworthy
+that JMSD, as expected, is the one with the lowest coverage rate due to the use
+of the Jaccard coefficient, which gives higher similarity values to users with the
+same rated movies.
+    In Figures 6.1c and 6.1d we notice that both, precision and recall, of all
+similarity measures, decrease when the number of neighbours, k, increases from
+2 to 500. This may be a reflection of misleading similarities in all of the evaluated
+metrics, in which users with no exactly similar preferences have a high similarity
+value, leading to unstable precision and recall levels. This phenomenon is a
+common result when the users’ have a small number of casted ratings. When
+the number of neighbours is higher than 500, precision and recall rates present
+a steady behavior. However, COS similarity shows higher overall performance
+on both information retrieval measures, while COR and PIP similarities present
+the lowest levels.
+
+
+
+
+       Figure 6.2: Cluster-based PIP CF algorithms Runtime in seconds
+
+
+6.2      Best Peforming CF Algorithms
+This experiment aims to empirically evaluate the best performing cluster-based
+CF algorithm against the benchmark basic CF algorithm. To make a fair com-
+parison between all CF approaches, we recorded the number of neighbours used
+on the cluster-based CF approached, and selected the closest number of neigh-
+bours for the basic CF prediction generation.
+   Figure 6.3 shows the quality of the best performing CF recommendation
+algorithms among the different number of clusters and the different number of
+nearest neighbours. Compared with basic CF algorithms, our proposed cluster-
+based PIP CF technique has a remarkable quality improvement. The accuracy,
+precision, and recall of cluster-based PIP CF algorithms are better than basic
+CF techniques over all the nearest neighbours evaluated. However, basic PIP
+CF coverage levels outperform the rest of the evaluated algorithms. Also, basic
+
+
+                                         52
+                       COS CF presents a higher coverage compared to the cluster-based CF methods
+                       when the ML1M rating matrix is clustered in 6 or fewer groups.
+
+
+
+
+            (a) Basic CF algorithm MAE comparison                           (b) Basic CF algorithm Coverage comparison
+
+
+
+
+           (c) Basic CF algorithm Precision comparison                       (d) Basic CF algorithm Recall comparison
+
+Figure 6.3: (a) MAE, (b) coverage, (c) precision, and (d) recall obtained by implementing the best performing CF algorithm
+on ML1M database. Individual experiments (x-axis) of k-centres (# of clusters), k ∈ (2, 4, ..., 10). 20% of validations users
+(set of validation cold-start user is formed only with those rated a maximum of 38 movies, randomly removing some votes
+to have a total of 3 to 16 ratings), leave-one-out cross-validation applied to the items, precision and recall threshold
+
+                           In Figure 6.3a, P IP BMAvg presents, on average, an accuracy improve-
+                       ment of 5.7% compared with the best performing basic CF methods, while
+                       P IP KMAvg has about 5% improvement. When comparing coverage, Figure
+                       6.3b PIP based basic CF maintain the best coverage over all the evaluated num-
+                       ber of clusters, seconded by COS basic CF. However, when clustering ML1M
+                       rating matrix into 8 or more groups (using less than 700 neighours), cluster-
+                       based PIP CF techniques outperform COS basic CF.
+
+
+                                                              53
+               In Figure 6.3c the proposed cluster-based CF algorithms surpass the basic
+           CF methods in the whole range of clusters and, in particular, P IP BMAvg
+           presents up eight times the precision levels reached by the basic CF algorithms.
+           In Figure 6.3d, our proposed CF algorithm can obtain the best recall when four
+           clusters are made. On average P IP BMAvg and P IP kKAvg showed 3.7 times
+           the basic CF technique recall levels.
+
+
+
+
+              Figure 6.4: Best Performing CF algorithms Average Runtime in seconds
+
+               When comparing the time performance shown in Figure 6.4, it becomes
+           clear that our proposed algorithms not only present more accurate final recom-
+           mendations, higher precision, and higher recall, but also the recommendation
+           estimation are made 99% faster than the best performing basic CF algorithms.
+
+
+           6.3     Off-line Experiments Summary
+
+Experiment                        Result
+Best cluster-based CF algorithm   PIP similarity with KMAvg and BMAvg dominate other techniques
+Best classic CF algorithm         PIP and COS similarities dominates other measures
+Best performing CF algorithm      Proposed cluster-based CF algorithms dominate basic approach
+
+                        Table 6.1: Summary of the most relevant results
+
+               Table 6.1 summarizes the most relevant results of the off-line experiments
+           performed on the ML1M dataset. It was observed that both clustering tech-
+           niques (bisecting k-means and basic k-means) in combination with PIP sim-
+           ilarity measure and average recommendation estimation (Equation 3.3), was
+           the best-performing cluster-based CF evaluated. When selecting the best-
+           performing basic approach under cold-start conditions, PIP and COS showed
+           the highest recommendation quality. Finally, when comparing the best per-
+           forming basic CF algorithm with our proposed approach, it was shown that our
+
+
+                                                 54
+algorithm offers a significant accuracy, precision, and recall improvements for
+users with a low number of casted ratings.
+
+
+
+
+                                      55
+Chapter 7
+
+Discussion and Future
+Work
+
+7.1     Discussion
+RSs can be found in a wide variety of application domains such as entertainment,
+e-commerce, and services. These systems typically predict users’ preference for
+an item or provide a list of recommended items that the user might be interested
+in. The recommendation performance of the RSs has a direct impact on the user
+experience; therefore, the system’s properties are relevant for all applications.
+In this research work, we focus on developing a CF algorithm that is able to
+increase the quality of the recommendations under cold-start conditions while
+reducing the scalability issues. We gave particular importance in relying only
+on the rating information without needing additional information, given that in
+real-life scenarios, this is not always obtainable.
+
+    This research work starts with an overview of RSs framework, making par-
+ticular emphasis on the most popular and effective one, the CF recommendation
+approach. We present the CF systems’ high-level architecture, their important
+advantages, and main drawbacks. We explained the high impact that choos-
+ing an appropriate similarity measure has on the performance of a RS. A wide
+range of background research was held in order to diagnose the commonly used
+similarity measures and basic CF algorithms, allowing to address main areas
+of opportunity. A selection of state-of-the-art similarity measures was made to
+overcome cold-start conditions.
+
+    We continued by reviewing the clustering algorithms that are usually used
+to improve recommendation performance. Two of the main benefits of imple-
+menting k-means-like algorithms is that it reduces the sparsity of the rating
+matrix and that the pre-computed users’ partitions ease the computation prob-
+lem, making the prediction generations much faster.
+
+   In this project, we developed a novel cluster-based PIP CF system that
+combines the scalability and sparseness reduction of k-means like clustering al-
+gorithms, the simplicity, and intuitiveness of memory-based CF techniques, and
+
+
+                                       56
+the power to overcome cold-start conditions of a state-of-the-art similarity mea-
+sure, PIP.
+
+    The effectiveness of our novel recommendation algorithms was evaluated
+with several off-line experiments on one of the most popular datasets in the
+RSs field, ML1M. The quality of the recommendations of each of the evaluated
+CF algorithms was express through accuracy, coverage, precision, recall, and
+computational efficiency. Is important to note that the process of developing
+our cluster-based PIP CF algorithm was iterative in nature in the sense that
+when developing our algorithm, the implementation and evaluation phases made
+us go back some steps to modify the algorithm overview. For example, when
+implementing a weighted average recommendation estimation, we realized that
+it was a time-consuming step; therefore, it was decided to include an average
+option in order to obtain faster results.
+
+   Additionally, the experimental results demonstrate the effectiveness of the
+novel cluster-based CF algorithm to overcome cold-start and scalability issues
+while maintaining a good recommendation performance. When compared to
+the best-performing basic CF algorithms, the cluster-based CF algorithm not
+only proved to have a higher recommendation accuracy, but it also presented
+higher precision and recall rates with a better runtime performance.
+
+    Despite the recommendation performance improvement of our proposed CF
+approach, our work has some limitations as well. First, PIP measure is limited
+to similarity calculations between users. Hence the effectiveness of this measure
+in other domains is not yet been tested. Additionally, the code implementa-
+tion is not fully optimised; therefore, the runtime comparison results have to
+be taken with reservation, as they are directly related with the code’s quality
+and the processor in which the code is executed. Moreover, due to high com-
+putational cost, in this work, the top-N recommendations were made among
+the popular movies, leading to lower rates of precision and recall. It is beyond
+the aims of this research to analyse the impact of the top-N recommendation
+algorithm in the precision and recall levels.
+
+  Finally, one has to keep in mind that the improvements reached in this work
+may vary when implemented on different quality datasets.
+
+
+7.2     Future Work
+This work can be easily extended to other commonly used datasets on the RSs
+field such as Netflix, Jester, and other domain datasets such as e-commerce and
+services. Moreover, we have incorporated a state-of-the-art similarity measure
+with two simple and easy to use clustering techniques: basic k-means and bisect-
+ing k-means. Therefore, a further extension can be held by implementing other
+clustering techniques in combination with PIP similarity metric and evaluate
+how well they work in providing better recommendation performance. Options
+include fuzzy k-means, hierarchical clustering, density-based techniques, among
+others.
+
+
+
+                                       57
+    Additionally, we would like to incorporate an item categorization approach
+to reduce even more the sparseness of the user-item rating matrix and obtain
+better processing time performance. Item categorization usually relies on the
+use of additional information, specifically item attributes (e.g., genre, director,
+actors). Therefore, additional evaluations could be held, while integrating other
+aspects of the data to improve prediction quality, such as users’ attributes, or
+ratings’ timestamps. The latter may help explain changes in user preference.
+
+    Given the effectiveness of our proposed CF algorithm, it was shown that
+the rating information was exploited. However, an interesting approach and a
+fundamental dilemma for the RSs designer is to explore the users’ preferences
+further. The exploration phase refers to the system’s attempt to go further in
+the user profile building stage (e.g., asking additional ratings on a particular
+item) to create new, diverse and maybe better recommendations.
+
+    One of the major critics to off-line experiments is that algorithms that work
+fine under this type of testing experiment may lose efficiency or even become
+inapplicable on real-life very large datasets. Therefore, in other to further test
+the scalability of our proposed algorithm, an additional extension could be made
+by implementing an online-testing scenario. Moreover, as online platforms are
+now also focused on serving users on the move, an interestin extension is to
+design a full computational solution that efficiently attends mobile recommen-
+dation requests. This would even allow a visual validation of the quality of the
+recommendations.
+
+
+
+
+                                        58
+Chapter 8
+
+Conclusion
+
+The Cold-start and scalability problems are still significant challenges and a
+matter of discussion and research in the RSs field. There is massive and dy-
+namic growth of real-life datasets and not having enough information to generate
+accurate recommendations, gives particular importance to the design of an al-
+gorithm that drives to better performance.
+
+   In this project, we developed a novel cluster-based PIP CF system that can
+deal with cold-start and scalability issues simultaneously. Some other advan-
+tages of this approach are that it maintains the simplicity and intuitiveness of
+basic CF techniques. It also reduces the sparsity of the data due to the use of
+pre-computed neighbourhoods, and it only relies on the user-item rating matrix,
+without the need for additional information.
+
+    The experimental results demonstrate the effectiveness of the proposed al-
+gorithm and its capacity to retrieve high-quality recommendations when the
+number of rating records is small (3 to 16 total ratings). When comparing with
+the best-performing basic CF approaches, the cluster-based CF PIP algorithms
+proved to have an improvement of up to a 5.7% on the recommendation ac-
+curacy, eight times higher precision levels and 3.7 times higher recall levels.
+Additionally, the runtime performance was reduced in 99%, showing the scal-
+ability of our approach. Is noteworthy that the coverage levels reached by the
+basic CF approach when implementing PIP similarity measure dominated all of
+the evaluated CF techniques.
+
+    Additionally, all the progress achieved in this research work is applicable in
+all types of CF-based RS. Therefore, the results of this research are applicable
+to any hybrid approach in which CF is mixed with additional information.
+
+
+
+
+                                       59
+Bibliography
+
+ [1] G. Adomavicius and A. Tuzhilin. Toward the next generation of recom-
+     mender systems: A survey of the state-of-the-art and possible extensions.
+     IEEE Transactions on Knowledge & Data Engineering, (6):734–749, 2005.
+ [2] H. J. Ahn. A new similarity measure for collaborative filtering to alleviate
+     the new user cold-starting problem. Information Sciences, 178(1):37–51,
+     2008.
+ [3] S. K. L. Al Mamunur Rashid, G. Karypis, and J. Riedl. Clustknn: a
+     highly scalable hybrid model-& memory-based cf algorithm. Proceeding of
+     webKDD, 2006, 2006.
+
+ [4] X. Amatriain, A. Jaimes, N. Oliver, and J. M. Pujol. Data mining methods
+     for recommender systems. In Recommender systems handbook, pages 39–71.
+     Springer, 2011.
+ [5] J. Bobadilla, A. Hernando, F. Ortega, and A. Gutiérrez. Collaborative
+     filtering based on significances. Information Sciences, 185(1):1–17, 2012.
+
+ [6] J. Bobadilla, F. Ortega, and A. Hernando. A collaborative filtering similar-
+     ity measure based on singularities. Information Processing & Management,
+     48(2):204–217, 2012.
+ [7] J. Bobadilla, F. Ortega, A. Hernando, and Á. Arroyo. A balanced memory-
+     based collaborative filtering similarity measure. International journal of
+     intelligent systems, 27(10):939–946, 2012.
+ [8] J. Bobadilla, F. Ortega, A. Hernando, and J. Bernal. A collaborative
+     filtering approach to mitigate the new user cold start problem. Knowledge-
+     Based Systems, 26:225–238, 2012.
+
+ [9] J. Bobadilla, F. Ortega, A. Hernando, and A. Gutiérrez. Recommender
+     systems survey. Knowledge-based systems, 46:109–132, 2013.
+[10] J. Bobadilla, F. Serradilla, and J. Bernal. A new collaborative filtering
+     metric that improves the behavior of recommender systems. Knowledge-
+     Based Systems, 23(6):520–528, 2010.
+
+[11] R. Burke. Hybrid recommender systems: Survey and experiments. User
+     modeling and user-adapted interaction, 12(4):331–370, 2002.
+
+
+
+
+                                       60
+[12] T. Chen and L. He. Collaborative filtering based on demographic attribute
+     vector. In 2009 ETP International Conference on Future Computer and
+     Communication, pages 225–229. IEEE, 2009.
+[13] F. H. Del Olmo and E. Gaudioso. Evaluation of recommender systems: A
+     new approach. Expert Systems with Applications, 35(3):790–804, 2008.
+[14] C. Desrosiers and G. Karypis. A comprehensive survey of neighborhood-
+     based recommendation methods. In Recommender systems handbook, pages
+     107–144. Springer, 2011.
+[15] A. Downey. Think Python. ” O’Reilly Media, Inc.”, 2012.
+[16] C. Guan, Y. K. K. Fung, and Y. Yue. Towards a personalized item recom-
+     mendation approach in social tagging systems using intuitionistic fuzzy db-
+     scan. In 2018 10th International Conference on Intelligent Human-Machine
+     Systems and Cybernetics (IHMSC), volume 1, pages 361–364. IEEE, 2018.
+[17] G. Hamerly and C. Elkan. Alternatives to the k-means algorithm that find
+     better clusterings. In Proceedings of the eleventh international conference
+     on Information and knowledge management, pages 600–607. ACM, 2002.
+[18] F. M. Harper and J. A. Konstan. The movielens datasets: History and
+     context. Acm transactions on interactive intelligent systems (tiis), 5(4):19,
+     2016.
+[19] D. Jannach, M. Zanker, A. Felfernig, and G. Friedrich. Recommender sys-
+     tems: an introduction. Cambridge University Press, 2010.
+[20] L. Kaufman and P. J. Rousseeuw. Finding groups in data: an introduction
+     to cluster analysis, volume 344. John Wiley & Sons, 2009.
+[21] S. Khusro, Z. Ali, and I. Ullah. Recommender systems: issues, chal-
+     lenges, and research opportunities. In Information Science and Applica-
+     tions (ICISA) 2016, pages 1179–1189. Springer, 2016.
+[22] H.-N. Kim, A. El-Saddik, and G.-S. Jo. Collaborative error-reflected models
+     for cold-start recommender systems. Decision Support Systems, 51(3):519–
+     531, 2011.
+[23] H.-N. Kim, A.-T. Ji, I. Ha, and G.-S. Jo. Collaborative filtering based on
+     collaborative tagging for enhancing the quality of recommendation. Elec-
+     tronic Commerce Research and Applications, 9(1):73–83, 2010.
+[24] Y. Koren. Factorization meets the neighborhood: a multifaceted collabora-
+     tive filtering model. In Proceedings of the 14th ACM SIGKDD international
+     conference on Knowledge discovery and data mining, pages 426–434. ACM,
+     2008.
+[25] Y. Koren and R. Bell. Advances in collaborative filtering. In Recommender
+     systems handbook, pages 77–118. Springer, 2015.
+[26] A. Kumar and A. Sharma. Alleviating sparsity and scalability issues in
+     collaborative filtering based recommender systems. In Proceedings of the
+     International Conference on Frontiers of Intelligent Computing: Theory
+     and Applications (FICTA), pages 103–112. Springer, 2013.
+
+
+                                       61
+[27] H. Liu, Z. Hu, A. Mian, H. Tian, and X. Zhu. A new user similarity
+     model to improve the accuracy of collaborative filtering. Knowledge-Based
+     Systems, 56:156–166, 2014.
+[28] S. Loh, F. Lorenzi, R. Granada, D. Lichtnow, L. K. Wives, and J. P. M.
+     de Oliveira. Identifying similar users by their scientific publications to
+     reduce cold start in recommender systems. In WEBIST, volume 9, pages
+     593–600, 2009.
+[29] T. Mahmood and F. Ricci. Towards learning user-adaptive state models in
+     a conversational recommender system. In LWA, pages 373–378. Citeseer,
+     2007.
+[30] L. Martinez, L. G. Perez, and M. J. Barranco. Incomplete preference rela-
+     tions to smooth out the cold-start in collaborative recommender systems.
+     In NAFIPS 2009-2009 Annual Meeting of the North American Fuzzy In-
+     formation Processing Society, pages 1–6. IEEE, 2009.
+[31] R. J. Mooney, P. N. Bennett, and L. Roy. Book recommending using text
+     categorization with extracted information. In Proc. Recommender Systems
+     Papers from 1998 Workshop, Technical Report WS-98-08, 1998.
+[32] M. O’Connor and J. Herlocker. Clustering items for collaborative filter-
+     ing. In Proceedings of the ACM SIGIR workshop on recommender systems,
+     volume 128. UC Berkeley, 1999.
+[33] S.-T. Park, D. Pennock, O. Madani, N. Good, and D. DeCoste. Naı̈ve
+     filterbots for robust cold-start recommendations. In Proceedings of the 12th
+     ACM SIGKDD international conference on Knowledge discovery and data
+     mining, pages 699–705. ACM, 2006.
+[34] J. M. Pena, J. A. Lozano, and P. Larranaga. An empirical comparison of
+     four initialization methods for the k-means algorithm. Pattern recognition
+     letters, 20(10):1027–1040, 1999.
+[35] P. Resnick and H. R. Varian. Recommender systems. Communications of
+     the ACM, 40(3):56–59, 1997.
+[36] F. Ricci, L. Rokach, and B. Shapira. Recommender systems: introduction
+     and challenges. In Recommender systems handbook, pages 1–34. Springer,
+     2015.
+[37] B. Sarwar, G. Karypis, J. Konstan, and J. Riedl. Application of dimen-
+     sionality reduction in recommender system-a case study. Technical report,
+     Minnesota Univ Minneapolis Dept of Computer Science, 2000.
+[38] B. M. Sarwar, G. Karypis, J. Konstan, and J. Riedl. Recommender sys-
+     tems for large-scale e-commerce: Scalable neighborhood formation using
+     clustering. In Proceedings of the fifth international conference on computer
+     and information technology, volume 1, pages 291–324, 2002.
+[39] A. I. Schein, A. Popescul, L. H. Ungar, and D. M. Pennock. Methods
+     and metrics for cold-start recommendations. In Proceedings of the 25th
+     annual international ACM SIGIR conference on Research and development
+     in information retrieval, pages 253–260. ACM, 2002.
+
+                                       62
+[40] M. Steinbach, G. Karypis, V. Kumar, et al. A comparison of document
+     clustering techniques. In KDD workshop on text mining, volume 400, pages
+     525–526. Boston, 2000.
+
+[41] L. H. Ungar and D. P. Foster. Clustering methods for collaborative filtering.
+     In AAAI workshop on recommendation systems, volume 1, pages 114–129,
+     1998.
+[42] L.-T. Weng, Y. Xu, Y. Li, and R. Nayak. Exploiting item taxonomy for
+     solving cold-start problem in recommendation making. In 2008 20th IEEE
+     International Conference on Tools with Artificial Intelligence, volume 2,
+     pages 113–120. IEEE, 2008.
+
+
+
+
+                                       63
+Appendices
+
+
+
+
+    64
+Appendix A
+
+Commonly Used Similarity
+Metrics
+                              P
+                                p∈I (ru,p − rmed )(rv,p − rmed )
+            CP Cu,v = qP                          qP                           (A.1)
+                                              2                            2
+                            p∈I (ru,p − rmed )           p∈I (rv,p − rmed )
+
+                                                     1
+                      SRCu,v = CORu,v                                        (A.2)
+                                             1 + exp − |I|
+                                                        2
+                                  P
+                                   p∈P (ru,p − r u )(rv,p − r v )
+             ACOSu,v = qP                           qP                         (A.3)
+                                                2                         2
+                               p∈P (ru,p − r u )         p∈P (rv,p − r v )
+
+where I represents the set of common rating items by user u and v. ru and rv is
+the average rating value of user u and v respectively. ru,p and rv,p denotes the
+rating of item p by user u and v respectively. rmed is the median value in the
+rating scale. P is the set of all items. If user u has not rated the item p ∈ P ,
+the rating ru,p is zero.
+
+
+
+
+                                        65
+Appendix B
+
+Formal Description of PIP
+Metric
+
+For any two ratings ru,p and rv,p , let rmax and rmin be the maximum and
+minimum value of the rating scale, respectively. Let rmed be the median value
+in the rating scale and µp be the average rating of item p by all users.
+
+                                
+                                    f alse   if (ru,p > rmed and rv,p < rmed )
+    Agreementru,p ,rv,p =                                                             (B.1)
+                                    true     otherwise
+
+                            
+                                |ru,p − rv,p | if Agreementru,p ,rv,p = true
+   Distanceru,p ,rv,p =                                                               (B.2)
+                                2|ru,p − rv,p | if Agreementru,p ,rv,p = f alse
+
+
+     P roximityru,p ,rv,p = ((2(rmax − rmin ) + 1) − Distanceru,p ,rv,p )2            (B.3)
+
+
+
+                         (|ru − rmed + 1|)(|rv − rmed + 1|)
+                     
+                                                                   if Agreementru,p ,rv,p = true
+Impactru,p ,rv,p =                        1
+                          (|ru,p −rmed +1|)(|rv,p −rmed +1|)       if Agreementru,p ,rv,p = f alse
+                                                                                      (B.4)
+
+                                   ru,p +rv,p
+                              1+         2     − µp    if (ru,p > µp and rv,p > µp ) or (ru,p < µp and rv,p < µp )
+P opularityru,p ,rv,p =
+                              1                        otherwise
+                                                                                      (B.5)
+
+
+ P IPru,p ,rv,p = P roximityru,p ,rv,p × Impactru,p ,rv,p × P opularityru,p ,rv,p (B.6)
+
+
+
+
+                                                66
+     Appendix C
+
+     CF Algorithms
+     Implementation Code
+
+     C.1        Similarity Functions
+ 1
+ 2   import numpy as np
+ 3   import pandas as pd
+ 4   import matplotlib . pyplot as plt
+ 5   import pickle
+ 6   import time
+ 7   from math import *
+ 8   from sklearn . metrics import m e a n _ s q u a r e d _ e r r o r
+ 9   from itertools import combinations
+10   import itertools
+11   import operator
+12   import csv
+13   import sys
+14   import random
+15
+16
+17   def cor_sim ( user_dic , user_dic_test ) :
+18
+19        id_pairs = [( x , y ) for x in user_dic_test . keys () for y in
+          user_dic . keys () ]
+20        cor = {}
+21        for ( u1 , u2 ) in id_pairs :
+22               # Get the rating vector for each user
+23               rating_u1 = user_dic_test [ u1 ]
+24               avg_u1 = sum ( rating_u1 . values () ) / len ( list ( rating_u1 . values
+          () ) )
+25               rating_u2 = user_dic [ u2 ]
+26               avg_u2 = sum ( rating_u2 . values () ) / len ( list ( rating_u2 . values
+          () ) )
+27
+28              # Extract the movies that both users rated
+29              idx_u1 = set ( rating_u1 . keys () )
+30              idx_u2 = set ( rating_u2 . keys () )
+31              idx = idx_u1 & idx_u2
+32
+33            # Drop NaN values from the rating vector
+34            rating_u1 = [ value for key , value in rating_u1 . items () if
+          key in idx ]
+
+
+                                                   67
+35           rating_u2 = [ value for key , value in rating_u2 . items () if
+         key in idx ]
+36
+37            # Centralize the rating vectors
+38            rating_u1 = [ x - avg_u1 for x in rating_u1 ]
+39            rating_u2 = [ x - avg_u2 for x in rating_u2 ]
+40
+41            # Compute the magnitude of the rating vectors
+42            norm_u1 = np . linalg . norm ( list ( rating_u1 ) )
+43            norm_u2 = np . linalg . norm ( list ( rating_u2 ) )
+44
+45           # Compute Cosine similarity
+46           if not u1 in cor . keys () :
+47                if not len ( rating_u1 ) == 0:
+48                     cor [ u1 ] = { u2 : sum ([ x * y for x , y in zip ( rating_u1 ,
+         rating_u2 ) ]) / ( norm_u1 * norm_u2 ) }
+49                else :
+50                     cor [ u1 ] = { u2 : 0}
+51           else :
+52                if not len ( rating_u1 ) == 0:
+53                     cor [ u1 ]. update ({ u2 : sum ([ x * y for x , y in zip (
+         rating_u1 , rating_u2 ) ]) / ( norm_u1 * norm_u2 ) })
+54                else :
+55                     cor [ u1 ]. update ({ u2 :0})
+56
+57       return cor
+58
+59   def cos_sim ( user_dic , user_dic_test ) :
+60
+61       id_pairs = [( x , y ) for x in user_dic_test . keys () for y in
+         user_dic . keys () ]
+62       cos = {}
+63       for ( u1 , u2 ) in id_pairs :
+64           # Get the rating vector for each user
+65           rating_u1 = user_dic_test [ u1 ]
+66           rating_u2 = user_dic [ u2 ]
+67
+68            norm_u1 = np . linalg . norm ( list ( rating_u1 . values () ) )
+69            norm_u2 = np . linalg . norm ( list ( rating_u2 . values () ) )
+70
+71            # Extract the movies that both users rated
+72            idx_u1 = set ( rating_u1 . keys () )
+73            idx_u2 = set ( rating_u2 . keys () )
+74            idx = idx_u1 & idx_u2
+75
+76           # Drop NaN values from the rating vector
+77           rating_u1 = [ value for key , value in rating_u1 . items () if
+         key in idx ]
+78           rating_u2 = [ value for key , value in rating_u2 . items () if
+         key in idx ]
+79
+80           # Compute Cosine similarity
+81           if not u1 in cos . keys () :
+82                if not len ( rating_u1 ) == 0:
+83                     cos [ u1 ] = { u2 : sum ([ x * y for x , y in zip ( rating_u1 ,
+         rating_u2 ) ]) / ( norm_u1 * norm_u2 ) }
+84                else :
+85                     cos [ u1 ] = { u2 : 0}
+86           else :
+87                if not len ( rating_u1 ) == 0:
+88                     cos [ u1 ]. update ({ u2 : sum ([ x * y for x , y in zip (
+         rating_u1 , rating_u2 ) ]) / ( norm_u1 * norm_u2 ) })
+
+
+
+                                              68
+89                    else :
+90                         cos [ u1 ]. update ({ u2 :0})
+91
+92        return cos
+93
+94    def msd_sim ( user_dic , user_dic_test ) :
+95
+96        id_pairs = [( x , y ) for x in user_dic_test . keys () for y in
+          user_dic . keys () ]
+97        msd = {}
+98
+99        for ( u1 , u2 ) in id_pairs :
+100           # Get the rating vector for each user
+101           rating_u1 = user_dic_test [ u1 ]
+102           rating_u2 = user_dic [ u2 ]
+103
+104             # Extract the movies that both users rated
+105             idx_u1 = set ( rating_u1 . keys () )
+106             idx_u2 = set ( rating_u2 . keys () )
+107             idx = idx_u1 & idx_u2
+108
+109           # Drop NaN values from the rating vector
+110           rating_u1 = [ value for key , value in rating_u1 . items () if
+          key in idx ]
+111           rating_u2 = [ value for key , value in rating_u2 . items () if
+          key in idx ]
+112
+113           # Compute MSD similarity
+114           if not u1 in msd . keys () :
+115                if not len ( rating_u1 ) == 0:
+116                      msd [ u1 ] = { u2 : 1 - m e a n _ s q u a r e d _ e r r o r ( rating_u1 ,
+          rating_u2 ) }
+117                else :
+118                      msd [ u1 ] = { u2 :0}
+119           else :
+120                if not len ( rating_u1 ) == 0:
+121                      msd [ u1 ]. update ({ u2 :1 - m e a n _ s q u a r e d _ e r r o r ( rating_u1 ,
+          rating_u2 ) })
+122                else :
+123                      msd [ u1 ]. update ({ u2 :0})
+124
+125       return msd
+126
+127   def jacc_sim ( user_dic , user_dic_test ) :
+128
+129       id_pairs = [( x , y ) for x in user_dic_test . keys () for y in
+          user_dic . keys () ]
+130       jacc = {}
+131
+132       for ( u1 , u2 ) in id_pairs :
+133           # Get the rating vector for each user
+134           rating_u1 = user_dic_test [ u1 ]
+135           rating_u2 = user_dic [ u2 ]
+136
+137             # Extract the movies that both users rated
+138             idx_u1 = set ( rating_u1 . keys () )
+139             idx_u2 = set ( rating_u2 . keys () )
+140             idx = idx_u1 & idx_u2
+141
+142             # Obtain the cardinality of the union and intersection
+143             i n t e r s e c t i o n _ c a r d i n a l i t y = len ( idx )
+144             u n i o n _ c a r d i n a l i t y = len ( set . union (*[ idx_u1 , idx_u2 ]) )
+
+
+
+                                                     69
+145
+146               # Compute Jaccard coefficient
+147               if not u1 in jacc . keys () :
+148                       jacc [ u1 ] = { u2 : i n t e r s e c t i o n _ c a r d i n a l i t y / float (
+          union_cardinality )}
+149               else :
+150                       jacc [ u1 ]. update ({ u2 : i n t e r s e c t i o n _ c a r d i n a l i t y / float (
+          u n i o n _ c a r d i n a l i t y ) })
+151
+152       return jacc
+153
+154   def pip_sim ( user_dic , movie_dic , user_dic_test ) :
+155
+156       # Rating scale information
+157       r_min =1
+158       r_max =5
+159       r_med =( r_min + r_max ) /2
+160
+161       id_pairs = [( x , y ) for x in user_dic_test . keys () for y in
+          user_dic . keys () ]
+162       pip = {}
+163
+164       max_pip = - np . inf
+165       min_pip = np . inf
+166
+167       for ( u1 , u2 ) in id_pairs :
+168           # Get the rating vector for each user
+169           rating_u1 = user_dic_test [ u1 ]
+170           rating_u2 = user_dic [ u2 ]
+171
+172           # Initialize the lists to store all the PIP similarity
+          measure elements
+173           proximity = []
+174           impact = []
+175           popularity = []
+176
+177             # Check the movies they both watch
+178             keys = []
+179             for key in rating_u1 . keys () :
+180                 if key in rating_u2 . keys () :
+181                     keys . append ( key )
+182
+183             # Drop NaN values from the rating vector
+184             rating_u1 = { k : rating_u1 [ k ] for k in keys }
+185             rating_u2 = { k : rating_u2 [ k ] for k in keys }
+186
+187             for title , rating in rating_u1 . items () :
+188
+189                  # IMPACT
+190                  if rating > r_med and rating_u2 [ title ] < r_med :
+191                       distance = 2* abs ( rating - rating_u2 [ title ])
+192                       impact . append (1/(( abs ( rating - r_med ) +1) *( abs (
+          rating_u2 [ title ] - r_med ) +1) ) )
+193                  elif rating < r_med and rating_u2 [ title ] > r_med :
+194                       distance = 2* abs ( rating - rating_u2 [ title ])
+195                       impact . append (1/(( abs ( rating - r_med ) +1) *( abs (
+          rating_u2 [ title ] - r_med ) +1) ) )
+196                  else :
+197                       distance = abs ( rating - rating_u2 [ title ])
+198                       impact . append (( abs ( rating - r_med ) +1) *( abs ( rating_u2 [
+          title ] - r_med ) +1) )
+199
+
+
+
+
+                                                           70
+200                   # PROXIMITY
+201                   proximity . append (((2*( r_max - r_min ) +1) - distance ) **2)
+202
+203                  # POPULARITY
+204                  movie_ratings = movie_dic [ title ]
+205                  avg = sum ( movie_ratings . values () ) / len ( movie_ratings .
+           values () )
+206
+207                    if rating < avg and rating_u2 [ title ] < avg :
+208
+209                      popularity . append (1 + (( rating + rating_u2 [ title ])
+           /2 - avg ) **2)
+210                 elif rating > avg and rating_u2 [ title ] > avg :
+211                      popularity . append (1 + (( rating + rating_u2 [ title ])
+           /2 - avg ) **2)
+212                 else :
+213                      popularity . append (1)
+214
+215
+216            pip_value = sum ([ a * b * c for a ,b , c in zip ( proximity , impact ,
+           popularity ) ])
+217
+218              # If s ta nd a rd is at i on is needed
+219              if pip_value > max_pip :
+220                  max_pip = pip_value
+221              if pip_value < min_pip :
+222                  min_pip = pip_value
+223
+224              if not u1 in pip . keys () :
+225                   if not len ( rating_u1 ) == 0:
+226                        pip [ u1 ] = { u2 : pip_value }
+227                   else :
+228                        pip [ u1 ] = { u2 : 0}
+229              else :
+230                   if not len ( rating_u1 ) == 0:
+231                        # Compute Cosine similarity
+232                        pip [ u1 ]. update ({ u2 : pip_value })
+233                   else :
+234                        pip [ u1 ]. update ({ u2 :0})
+235
+236        return pip , min_pip , max_pip
+237
+238   def standardise ( sim , min_value , max_value ) :
+239       dic_s = {}
+240
+241        for user in sim . keys () :
+242            dic_s [ user ] = { key :( value - min_value ) /( max_value - min_value
+           ) for key , value in sim [ user ]. items () }
+243
+244        return dic_s
+
+
+
+      C.2        Evaluation Functions
+  1   import numpy as np
+  2   import pandas as pd
+  3   import matplotlib . pyplot as plt
+  4   import pickle
+  5   import time
+  6   from math import *
+  7   from sklearn . metrics import m e a n _ s q u a r e d _ e r r o r
+
+
+                                                    71
+ 8   from itertools import combinations
+ 9   import itertools
+10   import operator
+11   import csv
+12   import sys
+13   import random
+14
+15   # Importing similarity functions
+16   from sims_fu nctions import *
+17
+18   def r e c o m m e n d e r _ e v a l ( sim_function , user_dic_test , user_dic ,
+         movie_dic_test , movie_dic , cold_start ) :
+19       start_time = time . time ()
+20
+21        error = {}
+22        K = [2] + list ( range (100 ,3100 ,100) )
+23
+24        for u1 in user_dic_test . keys () :
+25
+26            random . seed (42)
+27            random_movies = random . sample ( user_dic_test [ u1 ]. keys () ,
+          cold_start )
+28
+29             for train_movies in combinations ( random_movies , cold_start
+          -1) : # creating the movie training set
+30
+31                     test_movie = np . setdiff1d ( random_movies , train_movies )
+32
+33                  if test_movie [0] not in movie_dic . keys () :
+34                         pass
+35                  else :
+36                         coldstart_dic = { u1 :{ key : value for key , value in
+          user_dic_test [ u1 ]. items () if key in train_movies }}
+37                         average_rate = np . array ( list ( coldstart_dic [ u1 ].
+          values () ) ) . mean () # average rate of cold start user
+38
+39                      if sim_function == ’ c or re la t io n_ si m ’:
+40                           sims = cor_sim ( user_dic , coldstart_dic )
+41                      if sim_function == ’ cosine_sim ’:
+42                           sims = cos_sim ( user_dic , coldstart_dic )
+43                      if sim_function == ’ jmsd_sim ’:
+44                           sims_msd = msd_sim ( user_dic , coldstart_dic )
+45                           sims_jacc = jacc_sim ( user_dic , coldstart_dic )
+46                           sims = {}
+47                           for user in sims_jacc . keys () :
+48                                sims . update ({ user : { k : sims_jacc [ user ]. get
+          (k , 0) * sims_msd [ user ]. get (k , 0)
+49                                                         for k in set ( sims_jacc [
+          user ]) & set ( sims_msd [ user ]) }})
+50                      if sim_function == ’ pip_sim ’:
+51                           sims , min_pip , max_pip = pip_sim ( user_dic ,
+          movie_dic , coldstart_dic )
+52
+53                     # Now , arrange similarity matrix to take the K most
+           similar users
+54                     sorted_sim = sorted ( sims [ u1 ]. items () , key = operator .
+          itemgetter (1) , reverse = True )
+55
+56                         for neigh in K :
+57
+58                              k_users_tup = list ( itertools . islice ( sorted_sim ,
+           neigh ) )
+
+
+
+                                                72
+59                                k_users = [ x [0] for x in k_users_tup ]
+60
+61                           # Who of those most similar users watch the
+           movie I ’m going to make a prediction of
+62                           watchers = { key : value for key , value in
+           movie_dic [ test_movie [0]]. items () if key in k_users }
+63                           real_rating = user_dic_test [ u1 ][ test_movie [0]]
+64
+65                         if not watchers : # If nobody watched the movie ,
+            we do not enough information , so pass
+66                             if not neigh in list ( error . keys () ) :
+67                                 error [ neigh ] = [ real_rating ]
+68
+69                                    else :
+70                                         error [ neigh ] = error [ neigh ] + [
+           real_rating ]
+71
+72                             else :
+73                                   # To estimate the rating , we need the
+           average rating ( to centralise ) of k most similar users
+74                                   avg_rate = {}
+75                                   for u in watchers . keys () :
+76                                          avg_rate . update ({ u : np . array ( list (
+           user_dic [ u ]. values () ) ) . mean () })
+77
+78                                    sim_value = { x : sims [ u1 ][ x ] for x in
+           watchers . keys () }
+79
+80                                  c en te re d _v al u es = [( watchers . get (k , 0) -
+           avg_rate . get (k , 0) ) * sim_value . get (k ,0)
+81                                                             for k in set ( watchers ) ]
+82
+83                                        # Multiply by similarity
+84                                        estimation = average_rate + sum (
+           c en te re d _v al ue s ) /( sum ( map ( abs , sim_value . values () ) ) +0.10** -100)
+85
+86                                    if not neigh in list ( error . keys () ) :
+87                                        error [ neigh ] = [ real_rating -
+           estimation ]
+88
+89                             else :
+90                                  error [ neigh ] = error [ neigh ] + [
+           real_rating - estimation ]
+91
+92                                if neigh == 2:
+93                                    final_time = time . time () - start_time
+94
+95
+96
+97         mae_k = {}
+98         for k , v in error . items () :
+99             mae_k [ k ] = sum ( map ( abs , v ) ) / float ( len ( v ) )
+100
+101        mae = { ’ neighbours ’ : list ( mae_k . keys () ) }
+102        mae [ ’ mae ’] = list ( mae_k . values () )
+103        mae [ ’ time ’] = [ final_time ] * len ( mae [ ’ mae ’ ])
+104
+105        return mae
+106
+107
+108   def r e c o m m e n d e r _ e v a l 2 ( sim_function , user_dic_test , user_dic ,
+          movie_dic_test , movie_dic , cold_start ) :
+
+
+
+                                                  73
+109   start_time = time . time ()
+110
+111   theta = 4
+112   coverage = {}
+113   precision = {}
+114   recall = {}
+115   tot_movies = list ( movie_dic . keys () ) + list ( np . setdiff1d ( list (
+      movie _dic_te st . keys () ) ,
+116                                                                       list (
+      movie_dic . keys () ) ) )
+117   K = [2] + list ( range (500 ,3100 ,500) )
+118
+119   for u1 in list ( user_dic_test . keys () ) :
+120       random . seed (42)
+121       random_movies = random . sample ( user_dic_test [ u1 ]. keys () ,
+      cold_start )
+122
+123
+124        ’’’ COVERAGE EVALUATION ’’’
+125
+126        k_users = []
+127        coldstart_dic = { u1 :{ key : value for key , value in
+      user_dic_test [ u1 ]. items () if key in random_movies }}
+128        average_rate = np . array ( list ( coldstart_dic [ u1 ]. values () ) ) .
+      mean () # average rate of cold start user
+129
+130        if sim_function == ’ c or re la t io n_ si m ’:
+131             sims = cor_sim ( user_dic , coldstart_dic )
+132        if sim_function == ’ cosine_sim ’:
+133             sims = cos_sim ( user_dic , coldstart_dic )
+134        if sim_function == ’ jmsd_sim ’:
+135             sims_msd = msd_sim ( user_dic , coldstart_dic )
+136             sims_jacc = jacc_sim ( user_dic , coldstart_dic )
+137             sims = {}
+138             for user in sims_jacc . keys () :
+139                  sims . update ({ user : { k : sims_jacc [ user ]. get (k , 0) *
+       sims_msd [ user ]. get (k , 0)
+140                                           for k in set ( sims_jacc [ user ]) &
+       set ( sims_msd [ user ]) }})
+141        if sim_function == ’ pip_sim ’:
+142             sims , min_pip , max_pip = pip_sim ( user_dic , movie_dic ,
+      coldstart_dic )
+143
+144       # Now , arrange similarity matrix to take the K most similar
+       users
+145       sorted_sim = sorted ( sims [ u1 ]. items () , key = operator .
+      itemgetter (1) , reverse = True )
+146
+147       for neigh in K :
+148           print ( ’ user {0} , k {1} , sim {2} , CS {3} ’. format ( list (
+      user_dic_test . keys () ) . index ( u1 ) , neigh ,
+149
+      sim_function , cold_start ) )
+150           k_users_tup = list ( itertools . islice ( sorted_sim , neigh ) )
+151           k_users = [ x [0] for x in k_users_tup ]
+152
+153           # Total movies that users from most similar cluster
+      have watched
+154           k_us ers_movi es = []
+155           for user in k_users :
+156                k_us ers_movi es += list ( user_dic [ user ]. keys () )
+157           k_us ers_movi es = list ( set ( k_u sers_mov ies ) )
+
+
+
+                                         74
+158
+159           can_recommend = list ( np . setdiff1d ( k_users_movies ,
+      random_movies ) )
+160           not_watched = list ( np . setdiff1d ( tot_movies ,
+      random_movies ) )
+161
+162           if not neigh in list ( coverage . keys () ) :
+163                 coverage [ neigh ] = [100 * len ( can_recommend ) / len (
+      not_watched ) ]
+164
+165           else :
+166                coverage [ neigh ] = coverage [ neigh ] + [100 * len (
+      can_recommend ) / len ( not_watched ) ]
+167
+168             ’’’ PRECISION AND RECALL PART ’’’
+169             o t h e r _ r a t e d _ i t e m s = list ( np . setdiff1d ( list (
+      user_dic_test [ u1 ]. keys () ) , random_movies ) )
+170             o t h e r _ r a t e d _ i t e m s _ d i c = { k : v for k , v in user_dic_test [
+      u1 ]. items () if k in o t h e r _ r a t e d _ i t e m s }
+171             relevant = [ k for k , v in o t h e r _ r a t e d _ i t e m s _ d i c . items ()
+      if float ( v ) >= theta ]
+172
+173           can_recommend = list ( np . setdiff1d ( k_users_movies ,
+      random_movies ) )
+174
+175              # selecting the popular movies
+176              temp = list ( set ( can_recommend ) & set ( t o p _ r a t e d _ m o v i e s ) )
+177
+178             est_ratings = {}
+179             for title in temp :
+180                    watchers = { key : value for key , value in movie_dic [
+      title ]. items () if key in k_users }
+181                    avg_rate = {}
+182                    for u in watchers . keys () :
+183                         avg_rate . update ({ u : np . array ( list ( user_dic [ u ].
+      values () ) ) . mean () })
+184
+185                    sim_value = { x : sims [ u1 ][ x ] for x in watchers . keys
+      () }
+186
+187                  c en te re d _v al ue s = [( watchers . get (k , 0) - avg_rate .
+      get (k , 0) ) * sim_value . get (k ,0)
+188                                             for k in set ( watchers ) ]
+189
+190                    estimation = average_rate + sum ( c en te re d _v al u es ) /(
+      sum ( map ( abs , sim_value . values () ) ) +0.10** -100)
+191                    est_ratings . update ({ title : estimation })
+192
+193            e s t _ r a t i n g s _ s o r t e d = sorted ( est_ratings . items () , key =
+      operator . itemgetter (1) , reverse = True )
+194
+195           # Top -5 movies
+196           top_ movies_t up = list ( itertools . islice (
+      est_ratings_sorted , 5) )
+197           top_movies = [ x [0] for x in to p_movie s_tup ]
+198
+199           recommended = []
+200           for title in top_movies :
+201                estimation = est_ratings [ title ]
+202                # Is considered recommended if the estimated rating
+       is >= theta
+203                if estimation >= theta :
+
+
+
+                                               75
+204                                recommended . append ( title )
+205                r e l e v a n t _ r e c o m m e n d e d = list ( set ( relevant ) & set (
+           recommended ) )
+206
+207                     if not recommended :
+208                         if not neigh in list ( precision . keys () ) :
+209                              precision [ neigh ] = [1]
+210                         else :
+211                              precision [ neigh ] = precision [ neigh ] + []
+212
+213                        else :
+214                                if not neigh in list ( precision . keys () ) :
+215                                        precision [ neigh ] = [ len ( r e l e v a n t _ r e c o m m e n d e d ) /
+           len ( recommended ) ]
+216                                else :
+217                                        precision [ neigh ] = precision [ neigh ] + [ len (
+           r e l e v a n t _ r e c o m m e n d e d ) / len ( recommended ) ]
+218                        if not relevant :
+219                                if not neigh in list ( recall . keys () ) :
+220                                        recall [ neigh ] = [1]
+221                                else :
+222                                        recall [ neigh ] = recall [ neigh ] + [1]
+223                        else :
+224                                if not neigh in list ( recall . keys () ) :
+225                                        recall [ neigh ] = [ len ( r e l e v a n t _ r e c o m m e n d e d ) / len (
+           relevant ) ]
+226                                else :
+227                                        recall [ neigh ] = recall [ neigh ] + [ len (
+           r e l e v a n t _ r e c o m m e n d e d ) / len ( relevant ) ]
+228
+229
+230        cov_k = {}
+231        for k , v in coverage . items () :
+232            cov_k [ k ] = sum ( map ( abs , v ) ) / float ( len ( v ) )
+233        prec_k = {}
+234        for k , v in precision . items () :
+235            prec_k [ k ] = sum ( map ( abs , v ) ) / float ( len ( v ) )
+236        rec_k = {}
+237        for k , v in recall . items () :
+238            rec_k [ k ] = sum ( map ( abs , v ) ) / float ( len ( v ) )
+239
+240        dict_fin = { ’ cov ’ : list ( cov_k . values () ) }
+241        dict_fin [ ’ prec ’] = list ( prec_k . values () )
+242        dict_fin [ ’ rec ’] = list ( rec_k . values () )
+243        print ( ’ --- % f seconds --- ’ %( time . time () - start_time ) )
+244        return dict_fin
+
+
+
+      C.3        Clustering Functions
+      C.3.1       K-means Clustering
+  1   import numpy as np
+  2   import pandas as pd
+  3   import matplotlib . pyplot as plt
+  4   import pickle
+  5   import time
+  6   from math import *
+  7   from sklearn . metrics import m e a n _ s q u a r e d _ e r r o r
+  8   from itertools import combinations
+  9   import itertools
+
+
+                                                            76
+10   import   operator
+11   import   csv
+12   import   sys
+13   import   random
+14
+15   def k Me an s _i mp ro v ed ( dataSet , user_dic , movie_dic , K , distMethods ) :
+16       print ( ’ KMEANS ’)
+17       start_time = time . time ()
+18       m = dataSet . shape [0]
+19       clust erAssme nt = np . mat ( np . zeros (( m ,2) ) )
+20       centroids = KACent ( dataSet ,K , distMethods , user_dic , movie_dic )
+21       clust erChang ed = True
+22
+23        counter = 0
+24        dict_cent = {}
+25        while clu sterCha nged and counter <=300:
+26              counter += 1
+27              clus terChang ed = False
+28              for j in range ( K ) :
+29                   dict_cent . update ({ j : dict ( zip ( list ( centroids . columns )
+          [1:] , list ( centroids . iloc [j ,1:]) ) ) })
+30                   dict_cent [ j ] = { k : v for k , v in dict_cent [ j ]. items () if
+          v >0}
+31              # For each user , compute the similarity with each center .
+          Select the one with maximum similarity ( minimum distance )
+32              for i in range ( m ) :
+33                   minDist = np . inf ; minIndex = - np . inf
+34                   for j in range ( K ) :
+35                         distJI = - distMethods ( dict_cent [ j ] , dataSet . iloc [i ,0] ,
+          user_dic , movie_dic )
+36                         if distJI < minDist :
+37                              minDist = distJI ; minIndex = j
+38                   if cl usterAss ment [i ,0] != minIndex :
+39                         clus terChang ed = True
+40                   clus terAssme nt [i ,:]= minIndex , minDist **2
+41              # update all the centroids with mean value
+42              for cent in range ( K ) :
+43                   ptsInClust = dataSet . iloc [ np . nonzero ( clus terAssme nt [: ,0].
+          A == cent ) [0]]. copy ()
+44                   centroids . loc [ list ( centroids . index ) [ cent ]]= np . mean (
+          ptsInClust , axis =0)
+45              print ( ’ --- Centroid {0} --- ’. format ( counter ) )
+46
+47        tot_clusts = np . count_nonzero (~ np . isnan ( centroids . userId ) )
+48
+49        print ( ’ --- Clustering done in : % f seconds --- ’ %( time . time () -
+          start_time ) )
+50        return centroids , clusterAssment , tot_clusts
+
+
+
+     C.3.2       Bisecting K-means Clustering
+ 1   import numpy as np
+ 2   import pandas as pd
+ 3   import matplotlib . pyplot as plt
+ 4   import pickle
+ 5   import time
+ 6   from math import *
+ 7   from sklearn . metrics import m e a n _ s q u a r e d _ e r r o r
+ 8   from itertools import combinations
+ 9   import itertools
+10   import operator
+
+
+                                                   77
+11   import csv
+12   import sys
+13   import random
+14
+15   def k Me an s _i mp ro v ed ( dataSet , user_dic , movie_dic , K , distMethods ) :
+16       print ( ’ KMEANS ’)
+17       start_time = time . time ()
+18       m = dataSet . shape [0]
+19       clust erAssme nt = np . mat ( np . zeros (( m ,2) ) )
+20
+21        reselection = True
+22        while reselection :
+23
+24             centroids = randCent ( dataSet , K )
+25             reselection = False
+26             clus terChang ed = True
+27
+28             counter = 0
+29             dict_cent = {}
+30             while clu sterCha nged and counter <=300:
+31                 counter += 1
+32                 clus terChang ed = False
+33                 for j in range ( K ) :
+34                      dict_cent . update ({ j : dict ( zip ( list ( centroids .
+         columns ) [1:] , list ( centroids . iloc [j ,1:]) ) ) })
+35                      dict_cent [ j ] = { k : v for k , v in dict_cent [ j ]. items ()
+          if v >0}
+36                 # For each user , compute the similarity with each
+         center . Select the one with maximum similarity ( minimum
+         distance )
+37                 for i in range ( m ) :
+38                      minDist = np . inf ; minIndex = - np . inf
+39                      for j in range ( K ) :
+40                           distJI = - distMethods ( dict_cent [ j ] , dataSet . iloc [i
+         ,0] , user_dic , movie_dic )
+41                           if distJI < minDist :
+42                                minDist = distJI ; minIndex = j
+43                      if cl usterAs sment [i ,0] != minIndex :
+44                           clust erChang ed = True
+45                      clus terAssme nt [i ,:]= minIndex , minDist **2
+46                 # update all the centroids with mean value
+47                 for cent in range ( K ) :
+48                      ptsInClust = dataSet . iloc [ np . nonzero ( clus terAssm ent
+         [: ,0]. A == cent ) [0]]. copy ()
+49                      centroids . loc [ list ( centroids . index ) [ cent ]]= np . mean (
+         ptsInClust , axis =0)
+50
+51                  # if one of the clusters is lost , reselect the initial
+         centres
+52                  if np . isnan ( centroids . userId ) . any () :
+53                      reselection = True
+54                      print ( ’ #### New Centres Needed #### ’)
+55                      break
+56                  print ( ’ --- Centroid {0} --- ’. format ( counter ) )
+57       print ( ’ --- Clustering done in : % f seconds --- ’ %( time . time () -
+         start_time ) )
+58       return centroids , clus terAssme nt
+59
+60   def b is ec t in gK Me a ns ( dataSet , user_dic , movie_dic , K , numIterations ,
+         distMethods ) :
+61       start_time = time . time ()
+62       m , n = dataSet . shape
+
+
+
+                                              78
+63    c l u s t e r I n f o r m a t i o n = np . mat ( np . zeros (( m ,2) ) )
+64    centroidList =[]
+65    maxSSSims = - np . inf
+66
+67    # At the first place , regard the whole dataset as a cluster and
+      find the best clusters ( max similarity )
+68    for i in range ( numIterations ) :
+69         centroid , clus terAssm ent = kM ea n s_ im pr o ve d ( dataSet , user_dic ,
+      movie_dic , 2 , distMethods )
+70         SSSims = sum ( c lusterA ssment ) [0 ,1]
+71         if SSSims > maxSSSims :
+72             maxSSSims = SSSims
+73             tempCentroid = centroid . copy ()
+74             tempCluster = cl usterAs sment . copy ()
+75
+76    centroidList . append ( tempCentroid . loc [ tempCentroid . index [0]].
+      tolist () [0])
+77    centroidList . append ( tempCentroid . loc [ tempCentroid . index [1]].
+      tolist () [0])
+78    c l u s t e r I n f o r m a t i o n = tempCluster
+79    maxSSSims = - np . inf
+80
+81    while len ( centroidList ) <K :
+82        maxIndex = - np . inf
+83        maxSize = - np . inf
+84        # Choose the cluster with grater number of elements to split
+85        for j in range ( len ( centroidList ) ) :
+86              size = list ( collections . Counter ( np . squeeze ( np . asarray (
+      clusterInformation [
+87                    np . nonzero ( c l u s t e r I n f o r m a t i o n [: ,0]== j ) [0] ,0]) ) ) .
+      values () ) [0]
+88              if size > maxSize :
+89                    maxIndex = j
+90                    maxSize = size
+91
+92            maxSSSims = - np . inf
+93            # Choose the clusters with maximum similarity to store into
+      the centroidList
+94            for k in range ( numIterations ) :
+95                    p oi nt sI n Cl us te r = dataSet . iloc [ np . nonzero (
+      c l u s t e r I n f o r m a t i o n [: ,0]== maxIndex ) [0]]. copy ()
+96                    centroid , clu sterAssm ent = kM e an s_ im p ro ve d ( pointsInCluster
+      , user_dic , 2 , distMethods )
+97                    SSSims = sum ( c lusterAs sment ) [0 ,1]
+98                    if SSSims > maxSSSims :
+99                            maxSSSims = SSSims
+100                           tempCentroid = centroid . copy ()
+101                           tempCluster = c lusterAs sment . copy ()
+102           # Update the index
+103           tempCluster [ np . nonzero ( tempCluster [: ,0]==1) [0] ,0]= len (
+      centroidList )
+104           tempCluster [ np . nonzero ( tempCluster [: ,0]==0) [0] ,0]= maxIndex
+105
+106       # update the information of index and SSSims
+107       c l u s t e r I n f o r m a t i o n [ np . nonzero ( c l u s t e r I n f o r m a t i o n [: ,0]==
+      maxIndex ) [0] ,:]= tempCluster
+108       # update the centrolist
+109       centroidList [ maxIndex ]= tempCentroid . iloc [0]. tolist () [0]
+110       centroidList . append ( tempCentroid . iloc [1]. tolist () [0])
+111
+112   print ( ’ --- Bi se c ti ng Km e an s % f seconds --- ’ %( time . time () -
+      start_time ) )
+
+
+
+                                                       79
+113   return centroidList , c l u s t e r I n f o r m a t i o n
+
+
+
+
+                                                 80
+

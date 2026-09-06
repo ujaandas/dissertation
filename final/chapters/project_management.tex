@@ -1,0 +1,67 @@
+\section{Project Management}
+\label{sec:project_management}
+
+\subsection{Methodology and Code Management}
+% Git-based version control throughout: 104 commits from 2026-02-25 to 2026-09-05 (~6.3 months),
+% spanning the standalone `invariants` repository (compiler/runtime/bindings/eval harness) plus
+% this dissertation repository. PR-based review workflow even as a solo project, with AI-assisted
+% code review and PR interaction transparently logged in the repo history (already disclosed in
+% the interim's ethics section -- carry forward and update).
+% Nix flake pins the exact toolchain (texlive combination for the dissertation; C++/Python
+% toolchain for invariants) for reproducibility -- worth a sentence, ties into the Ethics chapter's
+% reproducibility point too, don't fully duplicate.
+% ASK USER: frequency/cadence of supervisor meetings, and whether there's anything concrete from
+% them worth citing (a specific piece of steering advice that changed direction, e.g. the interim
+% feedback's three questions already addressed in Methodology/Evaluation).
+
+\subsection{How the Plan Changed}
+% The real story, in three stages, citable directly from the repo's own planning documents:
+%   1. Proposal (proposal/chapters/plan.tex): a "dual-process neuro-symbolic framework" -- Llama-3-8B
+%      served via vLLM, an FSM-generated CFG mask, LoRA fine-tuning (r=16, alpha=32) on
+%      Oracle-generated synthetic traces to align the model to the DSL, and a "speculative cache
+%      rollback mechanism" that would truncate and regenerate generation on a CSI violation.
+%   2. Interim (interim/chapters/plan.tex): the LoRA fine-tuning and rollback mechanism are already
+%      gone. Scope narrowed to automating the transpilation pipeline, a type-checking pass, and
+%      refining the "speculative sanitization buffer" -- no training step anywhere.
+%   3. Final: pure inference-time compiler + runtime (this dissertation's Methodology chapter).
+%      llama.cpp instead of vLLM, Qwen2.5-3B-Instruct instead of Llama-3-8B, deterministic bypass
+%      instead of fine-tuned alignment, DAG-based static scheduling instead of speculative rollback.
+% The driver, in the interim's own words (interim/chapters/conclusion.tex, actually the Appraisal
+% section despite the filename): "hands-on systems engineering revealed that in safety-critical
+% domains, structural guarantees cannot rely on probabilistic alignment." Frame this as a decision
+% to drop fine-tuning entirely, not partially -- and note that the rollback mechanism's absence is
+% exactly what Methodology's DAG-acyclicity discussion (Section~\ref{sec:dependency_analysis}) now
+% argues for on principle, not just in hindsight.
+
+\subsection{Timetable}
+% ASK USER: was there an original Gantt chart / milestone table in the proposal (check
+% proposal/figures/ and proposal appendices -- none found in a text scan of plan.tex, may not
+% exist as a figure at all, in which case say the timetable was tracked via the five work packages
+% in proposal/chapters/plan.tex directly rather than a separate chart).
+% Actual phase timing can be reconstructed from git log clustering if wanted (e.g. `git log
+% --format="%ad" --date=short` per major milestone commit) -- offer to do this once the narrative
+% shape of this section is decided, rather than guessing at a table now.
+
+\subsection{Unexpected Problems}
+% Keep this list complementary to Evaluation's Intrinsic Correctness section
+% (Section~\ref{sec:eval_intrinsic}), which covers only the bugs the *benchmark suites*
+% specifically caught. This section is the broader engineering-problems narrative:
+%   - The Python/C++ tokenizer boundary "exit door" problem (interim's own term): BPE vs.
+%     SentencePiece prefix markers (Ġ vs ▁) breaking structural validity checks depending on the
+%     model's tokenizer family.
+%   - A non-contiguous NumPy array silently copied by pybind11 instead of masked in-place --
+%     the model briefly received completely unmasked logits with no error raised.
+%   - The numeric-range monotonicity gap that motivated Section~\ref{sec:runtime_engine}'s pruning
+%     mechanism: a value like `160` was originally accepted digit-by-digit against an upper bound
+%     of 80, only rejected once the number had already fully closed.
+%   - A nested-specification path-prefixing bug: a bound field-access path was computed relative to
+%     its declaration site rather than its instantiation site, silently swallowed by an overly
+%     broad exception handler, making some nested invariants effectively unsatisfiable.
+%   - HF Hub network calls firing on every run despite a populated local cache, due to glob
+%     resolution running before the local-files-only flag was consulted.
+%   - EOS-token silent early termination: llama.cpp's EOS token decodes to an empty string, which
+%     slipped past the mask loop as a harmless no-op while actually ending generation early.
+% Frame this section around the practice, not just the list: every new benchmark schema batch was
+% dry-run-validated against the compiler and runtime directly -- deliberately, before spending any
+% GPU time on it -- which is itself a project-management decision (verify the harness before
+% trusting its output) worth stating explicitly.
