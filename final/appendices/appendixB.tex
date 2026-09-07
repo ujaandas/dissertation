@@ -103,7 +103,7 @@ Dependency analysis extracts the edges in Figure~\ref{fig:stripe_dag}. The three
     {shaded = resolved by deterministic bypass};
 \end{tikzpicture}%
 }
-\caption{Dependency graph for the Stripe invoice specification. \texttt{status} is isolated, and the three shaded fields are computed instead of sampled.}
+\caption{Dependency graph for the Stripe invoice specification.}
 \label{fig:stripe_dag}
 \end{figure}
 
@@ -111,7 +111,7 @@ The graph is acyclic, so Kahn's algorithm returns an execution order. Three of t
 
 \subsection{Execution Against a Live Model}
 
-Table~\ref{tab:stripe_trace} traces the schedule. Two points in it are worth drawing out.
+Table~\ref{tab:stripe_trace} traces the schedule, and two points in it stand out.
 
 The first is \texttt{amount\_paid\_cents}, the only field whose bound depends on a value computed earlier in the same generation. By the time it is scheduled, \texttt{total\_cents} has been resolved to $48825.0$, so the constraint \texttt{value <= this.total\_cents} is a live numeric bound rather than a symbolic one. A model asked for a payment amount will often reach for a round figure, and here the digits \texttt{5000} are accepted while the token that would extend them to \texttt{50000} is masked out, because $50000$ already exceeds the total and no digit appended afterwards could bring it back under. The field closes at $5000$. Nothing in the JSON Schema above could have prevented $50000$, since that value is a perfectly good number.
 

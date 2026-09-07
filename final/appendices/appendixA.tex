@@ -1,10 +1,10 @@
 \section{Formal Proof of Non-Context-Freeness}
 \label{app:formal_proof}
 
-This appendix formalizes the argument in Section~\ref{sec:formal_expressivity} that a context-free grammar alone cannot express cross-field multiplication constraints, using the standard pumping lemma for context-free languages~\cite{hopcroft2006automata}.
+This appendix formalises the argument in Section~\ref{sec:formal_expressivity} that a context-free grammar alone cannot express cross-field multiplication constraints, using the standard pumping lemma for context-free languages~\cite{hopcroft2006automata}.
 
 \begin{theorem}
-Let $S$ be an \texttt{invariants} specification containing the constraint \texttt{this.T == this.P * this.Q}, where $P$, $Q$, and $T$ are positive integers. The language $L_S$ of valid serialized JSON outputs conforming to $S$ is not context-free.
+Let $S$ be an \texttt{invariants} specification containing the constraint \texttt{this.T == this.P * this.Q}, where $P$, $Q$, and $T$ are positive integers. The language $L_S$ of valid serialised JSON outputs conforming to $S$ is not context-free.
 \end{theorem}
 
 \begin{proof}
@@ -15,7 +15,7 @@ Restrict $L_S$ to the regular language $R$ of JSON objects in which $P$, $Q$, an
     R = \texttt{\{"P": }1^+\texttt{, "Q": }1^+\texttt{, "T": }1^+\texttt{\}}
 \end{equation}
 
-Because context-free languages are closed under intersection with regular languages, $L' = L_S \cap R$ would be context-free. The invariant requires $k = i \cdot j$, so $L'$ consists exactly of strings encoding:
+Because context-free languages are closed under intersection with regular languages, $L' = L_S \cap R$ would be context-free. Writing $i$, $j$, $k$ for the unary lengths of $P$, $Q$, $T$ respectively, the invariant requires $k = i \cdot j$, so $L'$ consists exactly of strings encoding:
 \begin{equation}
     \texttt{\{"P": }1^i\texttt{, "Q": }1^j\texttt{, "T": }1^{i \cdot j}\texttt{\}} \quad \text{where } i, j \ge 1
 \end{equation}
