@@ -80,131 +80,15 @@ The \texttt{invariants} DSL is a declarative language for describing structured 
 
 \subsubsection{Core Language Primitives}
 
-A program is built from five primitives. A \textbf{module} is the top-level compilation unit, containing one or more \textbf{specifications} (\texttt{spec}), each a named structural definition of fields and invariants that can itself be used as another specification's field type, allowing schemas to nest. A \textbf{field} (\texttt{field}) is a named, typed value that appears in the output and may carry constraints on its own value, owned by that field even if they reference others (\texttt{value >= this.a}). An \textbf{invariant} (\texttt{invariant}) is a named group of constraints attached to the specification rather than to any one field, and is how a relationship between multiple fields gets expressed, such as requiring \texttt{total\_price} to equal \texttt{unit\_price * quantity}. Underlying both is the \textbf{constraint}: an expression over one or more values, used either to validate a field or, when the compiler recognises it as a closed-form assignment, to compute a field's value directly.
-
-\subsubsection{Formal Grammar Definition}
-\label{sec:grammar_def}
-
-Listing~\ref{lst:ebnf_grammar} gives the concrete EBNF syntax for modules, specifications, fields, invariants, types, and expressions, with precedence and associativity encoded directly in the productions.
-
-\begin{lstlisting}[caption={\texttt{invariants} Formal EBNF Grammar.}, label={lst:ebnf_grammar}]
-module        = { spec } ;
-
-spec          = "spec", IDENTIFIER, "{",
-                { spec_member }, "}" ;
-
-spec_member   = field
-              | invariant ;
-
-field         = "field", IDENTIFIER, ":",
-                type, "{",
-                { constraint }, "}" ;
-
-invariant     = "invariant", IDENTIFIER, "{",
-                { constraint }, "}" ;
-
-constraint    = expression, ";" ;
-
-type          = primary_type ;
-
-primary_type  = simple_type
-              | array_type
-              | map_type
-              | "(", type, ")" ;
-
-simple_type   = "Number"
-              | "Integer"
-              | "String"
-              | "Boolean"
-              | IDENTIFIER ;
-
-array_type    = "Array", "<", type, ">" ;
-
-map_type      = "Map", "<", type, ",",
-                type, ">" ;
-
-expression    = implication ;
-
-implication   = disjunction,
-                [ "->", implication ] ;
-
-disjunction   = conjunction,
-                { "||", conjunction } ;
-
-conjunction   = equality,
-                { "&&", equality } ;
-
-equality      = comparison,
-                { ( "==" | "!=" ),
-                  comparison } ;
-
-comparison    = membership,
-                { ( ">" | ">=" | "<" | "<=" ),
-                  membership } ;
-
-membership    = term,
-                [ ( "IN" | "NIN" ),
-                  term ] ;
-
-term          = factor,
-                { ( "+" | "-" ), factor } ;
-
-factor        = unary,
-                { ( "*" | "/" | "%" ),
-                  unary } ;
-
-unary         = ( "!" | "-" ), unary
-              | postfix ;
-
-postfix       = primary, { postfix_op } ;
-
-postfix_op    = ".", IDENTIFIER
-              | "[", expression, "]" ;
-
-primary       = literal
-              | IDENTIFIER
-              | "this"
-              | list
-              | "(", expression, ")" ;
-
-literal       = NUMBER
-              | STRING
-              | "true"
-              | "false"
-              | "null" ;
-
-list          = "[", [ expression,
-                { ",", expression } ], "]" ;
-\end{lstlisting}
+A program is built from five primitives. A \textbf{module} is the top-level compilation unit, containing one or more \textbf{specifications} (\texttt{spec}), each a named structural definition of fields and invariants that can itself be used as another specification's field type, allowing schemas to nest. A \textbf{field} (\texttt{field}) is a named, typed value that appears in the output and may carry constraints on its own value, owned by that field even if they reference others (\texttt{value >= this.a}). An \textbf{invariant} (\texttt{invariant}) is a named group of constraints attached to the specification itself instead of to any one field, such as requiring \texttt{total\_price} to equal \texttt{unit\_price * quantity}. A relationship between fields can be written either way, as an invariant block or as a constraint owned by one of the fields it relates, and the two differ only in how they are scheduled. The field-owned form proved the more natural in practice, and none of the ten specifications adapted from real schemas in Section~\ref{sec:results_suites} needed an invariant block at all, since a rule like a Kubernetes limit bounded below by its own request reads naturally as a property of the limit field. Underlying both is the \textbf{constraint}: an expression over one or more values, used either to validate a field or, when the compiler recognises it as a closed-form assignment, to compute a field's value directly.
 
 \subsubsection{Type System and Expression Semantics}
 \label{sec:type_system}
 
-Types are resolved during semantic binding and fall into three kinds: primitive types (\texttt{Number}, \texttt{Integer}, \texttt{String}, \texttt{Boolean}, with \texttt{Number} and \texttt{Integer} kept statically distinct), composite types (\texttt{Array<T>} and \texttt{Map<K,V>}), and nominal specification types, where a declared \texttt{spec} is itself usable as a field's type. Expressions are side-effect-free: a constraint expression evaluates to a boolean, while an expression flagged for deterministic assignment instead produces the value to assign, a decision made automatically further downstream rather than declared by the author. Table~\ref{tab:operator_precedence} gives the full operator set.
+Types are resolved during semantic binding and fall into three kinds: primitive types (\texttt{Number}, \texttt{Integer}, \texttt{String}, \texttt{Boolean}, with \texttt{Number} and \texttt{Integer} kept statically distinct), composite types (\texttt{Array<T>} and \texttt{Map<K,V>}), and nominal specification types, where a declared \texttt{spec} is itself usable as a field's type. Expressions are side-effect-free: a constraint expression evaluates to a boolean, while an expression flagged for deterministic assignment instead produces the value to assign, a decision made automatically further downstream instead of declared by the author. Appendix~\ref{app:langref} gives the concrete EBNF syntax and the full operator set, with precedence and associativity encoded directly in the productions.
 
-\begin{table}[!htbp]
-\centering
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{c l c p{0.48\columnwidth}}
-\hline
-\textbf{Prec.} & \textbf{Operator} & \textbf{Assoc.} & \textbf{Semantic Function} \\ \hline
-1  & \texttt{.}, \texttt{[\dots]} & L & Member access, array/map indexing \\
-2  & \texttt{!}, \texttt{-} & R & Logical NOT, unary negation \\
-3  & \texttt{*}, \texttt{/}, \texttt{\%} & L & Multiplicative arithmetic \\
-4  & \texttt{+}, \texttt{-} & L & Additive arithmetic \\
-5  & \texttt{IN}, \texttt{NIN} & -- & Collection membership \\
-6  & \texttt{<}, \texttt{<=}, \texttt{>}, \texttt{>=} & L & Relational ordering \\
-7  & \texttt{==}, \texttt{!=} & L & Value equality \\
-8  & \texttt{\&\&} & L & Short-circuit conjunction \\
-9  & \texttt{||} & L & Short-circuit disjunction \\
-10 & \texttt{->} & R & Logical implication \\ \hline
-\end{tabular}
-\caption{Operator precedence and semantic roles in the \texttt{invariants} DSL.}
-\label{tab:operator_precedence}
-\end{table}
 
-A field reference can be qualified with \texttt{this}, denoting the current specification, and nested properties follow with dot notation (\texttt{this.unit\_price}). The one operator worth pausing on is implication (\texttt{->}), semantically just $\neg P \lor Q$ but doing real work here as a conditional constraint:
+A field reference can be qualified with \texttt{this}, denoting the current specification, and nested properties follow with dot notation (\texttt{this.unit\_price}). Implication (\texttt{->}) is semantically just $\neg P \lor Q$, but it does real work here as a conditional constraint:
 
 \begin{equation}
 \texttt{this.tier == "Enterprise" -> this.storage >= 1000}
@@ -222,7 +106,7 @@ This is why \texttt{invariants} keeps semantic state alongside the grammar state
 \subsection{Compiler Frontend}
 \label{sec:compiler_frontend}
 
-The frontend is a conventional lexer and hand-written recursive descent parser, and neither needed much invention. The scanner's only real decision is disambiguating compound operators from their single-character prefixes with one token of lookahead, most notably \texttt{-}, which is only reduced to \texttt{MINUS} once the following character is confirmed not to be \texttt{>}, and is otherwise emitted as \texttt{ARROW}, letting subtraction and implication share a leading character without conflict. The parser then builds the AST directly through its call hierarchy, with lower-precedence functions calling higher-precedence ones before consuming their own operator, so the function call graph already \emph{is} the precedence table in Table~\ref{tab:operator_precedence}, with no separate structure needed to keep the two in sync.
+The frontend is a conventional lexer and hand-written recursive descent parser, neither of which needed much invention. The parser builds the AST through its own call hierarchy, with lower-precedence functions calling higher-precedence ones before consuming their operator, so the call graph already \emph{is} the precedence table in Appendix~\ref{app:operators} and there is no second structure to keep in step with it.
 
 \subsection{Semantic Analysis and Dependency Extraction}
 \label{sec:semantic_analysis}
@@ -234,34 +118,6 @@ Because specifications can nest, symbols are scoped in two tiers: a global regis
 
 Schemas routinely need forward references, for instance an \texttt{end\_date} field's constraint referring to a \texttt{start\_date} declared later in the same specification, and a single binding pass cannot resolve these reliably, since the referenced field may not exist in the symbol table yet. \texttt{invariants} splits binding into two passes over the same member sequence: the first registers every field's signature, and the second binds each field's constraints with every signature in the specification already visible, so a reference can point forward or backward with no special handling either way. Invariants are bound in a third traversal once the field table is complete, so they too can reference anything in the specification regardless of where it appears in the source.
 
-Algorithm~\ref{alg:two_pass_binder} summarises the procedure in simplified form.
-
-\begin{algorithm}[H]
-\small
-\caption{Two-Pass Specification Binding}
-\label{alg:two_pass_binder}
-\begin{algorithmic}[1]
-\State \textbf{Input:} Specification AST $S_{\text{AST}}$
-\State \textbf{Output:} Bound specification $S_{\text{Bound}}$
-\Statex
-\State \emph{// Pass 1: register every field's signature}
-\For{\textbf{each} field $f$ in $S_{\text{AST}}$}
-    \State \Call{RegisterSignature}{$f.\text{name}, f.\text{type}$}
-\EndFor
-\Statex
-\State \emph{// Pass 2: bind field constraints, all signatures visible}
-\For{\textbf{each} field $f$ in $S_{\text{AST}}$}
-    \State \Call{BindConstraints}{$f$}
-\EndFor
-\Statex
-\State \emph{// Pass 3: bind invariants, field table complete}
-\For{\textbf{each} invariant $i$ in $S_{\text{AST}}$}
-    \State \Call{BindConstraints}{$i$}
-\EndFor
-\State \Return $S_{\text{Bound}}$
-\end{algorithmic}
-\end{algorithm}
-
 The same second pass also does the binder's static checking, for instance requiring \texttt{IN}'s right-hand operand to be an array whose element type matches the left-hand operand, and requiring every field constraint's and invariant's root expression to be boolean. It additionally flags a conservative class of constraints as candidates for deterministic assignment, specifically an equality whose one side is a known field path or the field's own \texttt{value}: this classification only marks a candidate, since whether the assignment can actually execute deterministically is decided later during dependency analysis, but it is what the dependency analyser in Section~\ref{sec:dependency_analysis} uses to find prerequisites and build assignment edges.
 
 \subsection{Dependency Analysis and Execution Scheduling}
@@ -269,25 +125,9 @@ The same second pass also does the binder's static checking, for instance requir
 
 Binding makes every field's signature visible regardless of source order, but generation still has to respect value dependencies: if field \texttt{B} depends on \texttt{A}, \texttt{A} has to be committed before the model can be asked to sample \texttt{B}. The compiler determines this order with a static data-flow pass over the bound AST, filtering out everything but genuine field accesses and mapping each one, including a nested access such as \texttt{network.cluster.ip\_address}, to a flattened string identifier, so nested and top-level fields are resolved by the same lookup with no separate traversal logic.
 
-These dependencies form a directed graph $G = (V, E)$, where each vertex is a field path and each edge $(u, v)$ means $u$ must be resolved before $v$. This graph must be acyclic under the model just described:
+These dependencies form a directed graph $G = (V, E)$, where each vertex is a field path and each edge $(u, v)$ means $u$ must be resolved before $v$. Under this execution model that graph has to be acyclic, and the reason is a fact about how generation works and not a fact about how the graph was built. Writing $t(v)$ for the moment field $v$'s value is committed, every edge $(u,v)$ needs the complete value of $u$ before $v$ can be resolved at all, so $t(u) < t(v)$ holds across every edge, and following any cycle around its own edges would require some commit time to be strictly earlier than itself. Put that way the argument is close to a restatement of what an edge already means, and on its own it would establish very little. What gives it force is that a value here is committed exactly once. As soon as a field is sampled or computed it is written to the output and never revisited, so two mutually-dependent fields can only ever be resolved one after the other, which is exactly what a cycle forbids, and no ordering of a cyclic group exists that a single left-to-right pass could satisfy.
 
-\begin{proof}
-Let $t(v)$ denote the time at which field $v$'s generation concludes. Each edge $(u,v) \in E$ requires the complete value of $u$ before $v$ can be resolved, so for every edge,
-\begin{equation}
-t(u) < t(v).
-\end{equation}
-Suppose, for contradiction, that $G$ contains a cycle. Consider first the smallest case, a two-field cycle with edges $(u,v)$ and $(v,u)$. Applying the inequality above to each edge in turn requires both
-\begin{equation}
-t(u) < t(v)
-\end{equation}
-and
-\begin{equation}
-t(v) < t(u)
-\end{equation}
-to hold simultaneously, which is impossible for any total order over time. The same argument extends to a cycle of any length: following the edges around the cycle forces a strictly decreasing sequence of commit times that must eventually return to its own starting point, which no assignment of distinct times can satisfy.
-\end{proof}
-
-This is not merely a property of how the graph happens to be built, but a consequence of how generation actually works: once a value is sampled or computed it is written to the output and never revisited, so two mutually-dependent fields can never be resolved together, only one after the other, which a cycle makes impossible. Fixing this would mean solving a different problem altogether, either an external solver that resolves a cyclic group jointly before generation reaches it, or a rollback-capable decoder that can undo an earlier commitment once a later constraint rules it out, and neither is what this project sets out to build. Excluding cycles is therefore a design decision, not an oversight, and its cost is that a committed value can later turn out to be wrong with no way to fix it, which Section~\ref{sec:eval_no_backtracking} returns to.
+Lifting the restriction would mean solving a different problem altogether, either an external solver resolving a cyclic group jointly before generation reaches it, or a rollback-capable decoder able to undo an earlier commitment once a later constraint rules it out, and neither is what this project sets out to build. Excluding cycles is a design decision and not an oversight, and its cost is that a committed value can later turn out to be wrong with no way left to fix it, which Section~\ref{sec:eval_no_backtracking} returns to and measures.
 
 Once the graph is built, a standard topological sort (Kahn's algorithm~\cite{kahn1962topological}) produces the execution order, and any field left unordered once the queue empties indicates a cycle and the specification is rejected. What is specific to \texttt{invariants} is not the sort itself but which edges go into the graph in the first place, since not every constraint contributes one. A constraint inside a standalone \texttt{invariant} block, such as \texttt{this.A < this.B}, needs both fields available but imposes no order between them, so it is simply attached to whichever of its referenced fields is scheduled latest. A constraint owned by a field itself, such as \texttt{field b: Integer \{ value >= this.a; \}}, is attached the same way but does add edges, from every field it references to the owning field, so that \texttt{b} is scheduled after \texttt{a} even though the constraint does not assign \texttt{b}'s value. A deterministically assignable equality, such as $A = B + 5$, adds edges from its dependencies to the target field, which is then computed rather than sampled once those dependencies resolve.
 
@@ -328,11 +168,11 @@ Algorithm~\ref{alg:dependency_analysis} summarises the full procedure, from edge
 
 The AOT phase produces a static schedule; the runtime carries it out, tracking what has been generated, deciding whether the next field can be computed outright or must be sampled, and checking a candidate value against its constraints at every point along the way, including before it has finished being generated.
 
-Generated values are kept in a single record keyed by the same flattened paths used during dependency analysis, so resolving a nested reference at generation time is a direct lookup rather than a walk over the specification's structure. One wrinkle is that a specification can be instantiated more than once, or at different nesting depths, in the same document, and a path recorded during binding is relative to where the specification was \emph{declared}, not where it ends up embedded. The runtime re-qualifies such a path against its actual instantiation site each time it is evaluated, so one bound representation of a nested specification can be reused everywhere it appears instead of being re-bound per occurrence.
+Generated values are kept in a single record keyed by the same flattened paths used during dependency analysis, so resolving a nested reference at generation time is a direct lookup and not a walk over the specification's structure. One wrinkle is that a specification can be instantiated more than once, or at different nesting depths, in the same document, and a path recorded during binding is relative to where the specification was \emph{declared}, not where it ends up embedded. The runtime re-qualifies such a path against its actual instantiation site each time it is evaluated, so one bound representation of a nested specification can be reused everywhere it appears instead of being re-bound per occurrence.
 
-Because tokens are validated one at a time, most constraint evaluation happens against a field that is still \emph{in progress} rather than closed, so the evaluator supports both a complete-value mode and a partial mode. Under partial evaluation, string equality and membership checks relax from exact matching to prefix compatibility, since an unfinished string can only be judged consistent or inconsistent with a target so far, not equal or unequal outright; without this relaxation, a constraint on a string field could only be checked once it had already closed, too late to have influenced which token was chosen.
+Because tokens are validated one at a time, most constraint evaluation happens against a field that is still \emph{in progress} and not closed, so the evaluator supports both a complete-value mode and a partial mode. Under partial evaluation, string equality and membership checks relax from exact matching to prefix compatibility, since an unfinished string can only be judged consistent or inconsistent with a target so far, not equal or unequal outright; without this relaxation, a constraint on a string field could only be checked once it had already closed, too late to have influenced which token was chosen.
 
-Numeric ranges cannot use the same prefix trick, since a prefix like \texttt{16} is compatible with a wide range of eventual values, some legal and some not, and because there is no backtracking here, a value that finishes generating is already committed even if it turns out to violate the bound. Instead the runtime reasons about magnitude directly: extending a non-negative numeral with more digits can only increase it (the mirror argument holds under a lower bound), so once a prefix already violates a bound, no digit appended afterwards can repair it. A prefix of \texttt{16} against an upper bound of $15$ is already unsalvageable, and the violating token can be rejected the moment it is proposed rather than once the number eventually closes, which matters because a numeral has no fixed length and nothing else would stop the model from padding it indefinitely. The same monotonicity argument tightens further once a decimal point appears or the integer part is a bare \texttt{0}, pinning the remaining digits to a narrow interval.\footnote{This is deliberately scoped to plain decimal digits: it is skipped once a scientific-notation exponent character (\texttt{e}/\texttt{E}) appears, since an exponent digit does not extend the value by a bounded amount the way a decimal digit does. Section~\ref{sec:eval_no_backtracking} returns to what this gap costs in practice.} Figure~\ref{fig:numeric_pruning} illustrates this: a prefix can only move forward along the number line, so \texttt{5} can still safely grow into \texttt{57}, but once \texttt{9} grows into \texttt{91} past a bound of $79$, nothing appended afterwards can bring it back.
+Numeric ranges cannot use the same prefix trick, since a prefix like \texttt{16} is compatible with many eventual values, some legal and some not. Instead the runtime reasons about magnitude directly: extending a non-negative numeral can only increase it, and the mirror argument holds under a lower bound, so once a prefix violates a bound no digit appended afterwards can repair it. A prefix of \texttt{16} against an upper bound of $15$ is already unsalvageable and can be rejected the moment it is proposed, which matters because a numeral has no fixed length and nothing else would stop the model padding it indefinitely. The same argument tightens further once a decimal point appears or the integer part is a bare \texttt{0}, pinning the remaining digits to a narrow interval.\footnote{This is deliberately scoped to plain decimal digits and is skipped once a scientific-notation exponent character (\texttt{e}/\texttt{E}) appears, since an exponent digit does not extend the value by a bounded amount the way a decimal digit does. Section~\ref{sec:eval_no_backtracking} returns to what that gap costs in practice.} Figure~\ref{fig:numeric_pruning} illustrates it.
 
 \begin{figure}[!htbp]
 \centering
@@ -361,18 +201,18 @@ Numeric ranges cannot use the same prefix trick, since a prefix like \texttt{16}
 \label{fig:numeric_pruning}
 \end{figure}
 
-Numeric membership (\texttt{value IN} against an array, rather than a threshold) is a separate case that does use the prefix approach, by the same logic as strings: a partial numeral is only viable if it is a prefix of at least one array element's own decimal representation, checked by formatting each element as a digit sequence and comparing it against what has been typed so far. This lets \texttt{instance\_count}'s \texttt{value IN [1, 2, 4, 8]} reject a \texttt{5} the instant its one digit is typed, since \texttt{5} prefixes none of \texttt{1}, \texttt{2}, \texttt{4}, or \texttt{8}. It does not, however, cover a membership check against a bound only known at generation time rather than fixed in the specification, such as \texttt{value >= this.sibling + 5}: there the threshold cannot be read off in advance, so it falls back to the range-pruning treatment above, with the same limits.
+Numeric membership (\texttt{value IN} against an array, rather than a threshold) is a separate case that does use the prefix approach, by the same logic as strings: a partial numeral is only viable if it is a prefix of at least one array element's own decimal representation, checked by formatting each element as a digit sequence and comparing it against what has been typed so far. This lets \texttt{instance\_count}'s \texttt{value IN [1, 2, 4, 8]} reject a \texttt{5} the instant its one digit is typed, since \texttt{5} prefixes none of \texttt{1}, \texttt{2}, \texttt{4}, or \texttt{8}. It does not, however, cover a membership check against a bound only known at generation time and not fixed in the specification, such as \texttt{value >= this.sibling + 5}: there the threshold cannot be read off in advance, so it falls back to the range-pruning treatment above, with the same limits.
 
-None of this pruning is the last word: once a field's value closes, its complete text is checked once more in full, so nothing invalid is ever silently accepted even if pruning missed it. What pruning buys is earliness, catching a bad token the moment it is proposed rather than after the field has already finished generating on a value that was never usable. But either way, once a violation is caught there is nothing left to do but stop, which is the same acyclicity problem from Section~\ref{sec:dependency_analysis} recurring at the level of one field rather than a whole graph: nothing can be undone once committed, so catching a bad value earlier only makes the failure cheaper, not fixable. Section~\ref{sec:eval_no_backtracking} measures how often that happens in practice.
+None of this pruning is the last word: once a field's value closes, its complete text is checked once more in full, so nothing invalid is ever silently accepted even if pruning missed it. What pruning buys is earliness, catching a bad token the moment it is proposed instead of after the field has already finished generating on a value that was never usable. But either way, once a violation is caught there is nothing left to do but stop, which is the same acyclicity problem from Section~\ref{sec:dependency_analysis} recurring at the level of one field and not a whole graph: nothing can be undone once committed, so catching a bad value earlier only makes the failure cheaper, not fixable. Section~\ref{sec:eval_no_backtracking} measures how often that happens in practice.
 
 \subsection{Python Orchestration and the Generation Loop}
 \label{sec:bindings_and_orchestration}
 
-While a field is being generated, the Python driver keeps a running buffer of its sampled tokens, separate from the runtime's own committed record (Section~\ref{sec:runtime_engine}). This is needed because a tokenizer does not necessarily emit one character per token, so the field's text in progress has to be reconstructed by re-decoding the buffer rather than read off token by token; once the field closes, the buffer is discarded and a fresh one opened for the next.
+While a field is being generated, the Python driver keeps a running buffer of its sampled tokens, separate from the runtime's own committed record (Section~\ref{sec:runtime_engine}). This is needed because a tokenizer does not necessarily emit one character per token, so the field's text in progress has to be reconstructed by re-decoding the buffer and not read off token by token; once the field closes, the buffer is discarded and a fresh one opened for the next.
 
 The generation loop is what ties the compiled schedule (Section~\ref{sec:dependency_analysis}) to the runtime (Section~\ref{sec:runtime_engine}). It runs on the Python side, but every constraint decision is delegated to the runtime through a thin \texttt{pybind11}~\cite{jakob2024pybind11} interface. For each field in the schedule, the driver first asks whether it is deterministically computable from what has already been resolved; if so, the runtime returns the value directly and the model is never invoked for that field. Otherwise the driver samples token by token, masking the model's candidates against the field's constraints at every step, until a structural boundary such as a closing quote or comma signals the field is complete and its buffer is committed.\footnote{The current implementation targets JSON output, so these are JSON's delimiters. A different output format would mean swapping in that format's structural rules at this layer, not redesigning around it.}
 
-The mask itself checks every candidate token in two passes, cheapest first. A structural pass asks whether appending the candidate could still form a legal partial value of the right type at all, independent of anything the specification says, for instance whether a string's quotes and escapes are still well-formed or a numeral's digits still parse. Only candidates that pass this go on to a semantic pass, asking the same partial-evaluation question from Section~\ref{sec:runtime_engine}: is this candidate still consistent with the active field's constraints, whether or not it would complete the field. Checking structure first means the more expensive semantic check only ever runs on candidates that could plausibly be legal, and Algorithm~\ref{alg:masking} lays the whole procedure out, with anything outside the surviving set having its probability set to $-\infty$ before sampling. What counts as structurally valid is defined per type: \texttt{String}, \texttt{Integer}, \texttt{Number}, and \texttt{Boolean} each have their own check, and \texttt{Array<T>} for a scalar \texttt{T} is checked one level up, tracking bracket depth and comma-separated boundaries while validating each element's own text as it is typed.\footnote{\texttt{Map<K,V>} currently has no structural check, since the grammar of Section~\ref{sec:grammar_def} has no map-literal expression at all, so a \texttt{Map}-typed field can be declared but never populated by anything in this system. Real schemas encountered during this project did not need maps, so this was left as a known gap rather than built out speculatively.}
+The mask itself checks every candidate token in two passes, cheapest first. A structural pass asks whether appending the candidate could still form a legal partial value of the right type at all, independent of anything the specification says, for instance whether a string's quotes and escapes are still well-formed or a numeral's digits still parse. Only candidates that pass this go on to a semantic pass, asking the same partial-evaluation question from Section~\ref{sec:runtime_engine}: is this candidate still consistent with the active field's constraints, whether or not it would complete the field. Checking structure first means the more expensive semantic check only ever runs on candidates that could plausibly be legal, and Algorithm~\ref{alg:masking} lays the whole procedure out, with anything outside the surviving set having its probability set to $-\infty$ before sampling. What counts as structurally valid is defined per type: \texttt{String}, \texttt{Integer}, \texttt{Number}, and \texttt{Boolean} each have their own check, and \texttt{Array<T>} for a scalar \texttt{T} is checked one level up, tracking bracket depth and comma-separated boundaries while validating each element's own text as it is typed.\footnote{\texttt{Map<K,V>} currently has no structural check, since the grammar in Appendix~\ref{app:langref} has no map-literal expression at all, so a \texttt{Map}-typed field can be declared but never populated by anything in this system. Real schemas encountered during this project did not need maps, so this was left as a known gap and not built out speculatively.}
 
 \begin{algorithm}[H]
 \small

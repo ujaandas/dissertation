@@ -1,0 +1,153 @@
+\section{Worked Example: A Stripe Invoice, End to End}
+\label{app:stripe}
+
+Section~\ref{sec:worked_example} traces a small synthetic specification through the system. This appendix does the same for one of the specifications adapted from a real published schema, Stripe's Invoice API object, which carries the kind of cross-field arithmetic that motivated the project in the first place. The model output shown here is illustrative and was chosen to exercise each mechanism in turn, but the specification, the JSON Schema beside it, and the assertions checking the result are exactly those used in the \texttt{SchemaStore} suite.
+
+\subsection{The Specification}
+
+\begin{verbatim}
+spec Invoice {
+    field subtotal_cents: Integer {
+        value >= 100;
+        value <= 10000000;
+    }
+    field tax_rate_pct: Number {
+        value >= 0.0;
+        value <= 25.0;
+    }
+    field tax_cents: Number {
+        value == this.subtotal_cents
+            * (this.tax_rate_pct / 100.0);
+    }
+    field total_cents: Number {
+        value == this.subtotal_cents
+            + this.tax_cents;
+    }
+    field amount_paid_cents: Number {
+        value >= 0.0;
+        value <= this.total_cents;
+    }
+    field amount_remaining_cents: Number {
+        value == this.total_cents
+            - this.amount_paid_cents;
+    }
+    field status: String {
+        value IN ["draft", "open", "paid",
+                  "void", "uncollectible"];
+    }
+}
+\end{verbatim}
+
+\subsection{What the JSON Schema Cannot Say}
+
+The same seven fields expressed as the JSON Schema given to Baseline, Outlines, and Guidance reduce to the following for the four derived fields:
+
+\begin{verbatim}
+"tax_cents": {
+  "type": "number",
+  "description": "Calculated:
+     subtotal_cents * (tax_rate_pct / 100.0)"
+},
+"total_cents": {
+  "type": "number",
+  "description": "Calculated:
+     subtotal_cents + tax_cents"
+},
+"amount_paid_cents": {
+  "type": "number",
+  "description": "Amount already paid
+     (cannot exceed total_cents)"
+},
+"amount_remaining_cents": {
+  "type": "number",
+  "description": "Calculated:
+     total_cents - amount_paid_cents"
+}
+\end{verbatim}
+
+Every relationship survives only as English prose inside a \texttt{description} string, which no grammar compiler reads and no automaton enforces. A system constrained by this schema is told that these four fields are numbers and nothing more, so the arithmetic tying them together is passed to the model as a suggestion in the prompt and checked, if at all, by application code written separately afterwards. This is the concrete form the argument of Section~\ref{sec:eval_expressiveness} takes in a real ecosystem: the rule is known, documented, and unenforceable in the language the schema is written in.
+
+\subsection{Ahead-of-Time Compilation}
+
+Binding registers all seven field signatures before any constraint is bound, so the references resolve regardless of declaration order. Three constraints are then flagged as candidates for deterministic assignment, each an equality whose left side is the field's own \texttt{value}: \texttt{tax\_cents}, \texttt{total\_cents}, and \texttt{amount\_remaining\_cents}. The remaining constraints are bounds and a membership test, which validate a field without determining it.
+
+Dependency analysis extracts the edges in Figure~\ref{fig:stripe_dag}. The three assignable equalities contribute edges from each dependency to the field being computed. The bound \texttt{value <= this.total\_cents} on \texttt{amount\_paid\_cents} contributes an edge as well, from \texttt{total\_cents} to \texttt{amount\_paid\_cents}, even though it does not assign that field a value, because the bound cannot be checked until the total exists. \texttt{status} depends on nothing and \texttt{subtotal\_cents} and \texttt{tax\_rate\_pct} depend on nothing, so all three are free to be scheduled first.
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{0.92\linewidth}{!}{%
+\begin{tikzpicture}[
+    node distance=7mm and 5mm,
+    fld/.style={draw, rectangle, rounded corners=1pt, align=center,
+                font=\scriptsize, minimum height=6mm, inner xsep=3pt, fill=white},
+    comp/.style={fld, fill=blue!8},
+    arr/.style={-{Latex[length=1.8mm, width=1.3mm]}, thick},
+  ]
+  \node[fld] (sub) {\texttt{subtotal\_cents}};
+  \node[fld, right=14mm of sub] (rate) {\texttt{tax\_rate\_pct}};
+  \node[comp, below=of $(sub)!0.5!(rate)$] (tax) {\texttt{tax\_cents}};
+  \node[comp, below=of tax] (tot) {\texttt{total\_cents}};
+  \node[fld, below=of tot] (paid) {\texttt{amount\_paid\_cents}};
+  \node[comp, below=of paid] (rem) {\texttt{amount\_remaining\_cents}};
+  \node[fld, right=10mm of tot] (st) {\texttt{status}};
+
+  \draw[arr] (sub) -- (tax);
+  \draw[arr] (rate) -- (tax);
+  \draw[arr] (tax) -- (tot);
+  \draw[arr] (sub.west) to[out=200, in=160, looseness=1.2] (tot.west);
+  \draw[arr] (tot) -- (paid);
+  \draw[arr] (paid) -- (rem);
+  \draw[arr] (tot.east) to[out=340, in=20, looseness=1.2] (rem.east);
+
+  \node[font=\scriptsize, align=left, below=3mm of rem]
+    {shaded = resolved by deterministic bypass};
+\end{tikzpicture}%
+}
+\caption{Dependency graph for the Stripe invoice specification. \texttt{status} is isolated, and the three shaded fields are computed instead of sampled.}
+\label{fig:stripe_dag}
+\end{figure}
+
+The graph is acyclic, so Kahn's algorithm returns an execution order. Three of the seven fields are computed rather than sampled, a bypass rate of 43\%, and the model is never invoked for any of them.
+
+\subsection{Execution Against a Live Model}
+
+Table~\ref{tab:stripe_trace} traces the schedule. Two points in it are worth drawing out.
+
+The first is \texttt{amount\_paid\_cents}, the only field whose bound depends on a value computed earlier in the same generation. By the time it is scheduled, \texttt{total\_cents} has been resolved to $48825.0$, so the constraint \texttt{value <= this.total\_cents} is a live numeric bound rather than a symbolic one. A model asked for a payment amount will often reach for a round figure, and here the digits \texttt{5000} are accepted while the token that would extend them to \texttt{50000} is masked out, because $50000$ already exceeds the total and no digit appended afterwards could bring it back under. The field closes at $5000$. Nothing in the JSON Schema above could have prevented $50000$, since that value is a perfectly good number.
+
+The second is \texttt{status}, where membership pruning collapses the choice quickly. Once the model has produced \texttt{o}, the only member of the five literals with that prefix is \texttt{open}, so every subsequent token is forced and the remaining three characters are effectively determined by the first.
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{c X c r}
+\hline
+\textbf{\#} & \textbf{Field and resolution} & \textbf{Tok.} & \textbf{Value} \\ \hline
+1 & \texttt{subtotal\_cents}, sampled under a range bound & 3 & $45000$ \\
+2 & \texttt{tax\_rate\_pct}, sampled under a range bound & 3 & $8.5$ \\
+3 & \texttt{tax\_cents}, computed & 0 & $3825.0$ \\
+4 & \texttt{total\_cents}, computed & 0 & $48825.0$ \\
+5 & \texttt{amount\_paid\_cents}, sampled, masked against the computed total & 2 & $5000$ \\
+6 & \texttt{amount\_remaining\_cents}, computed & 0 & $43825.0$ \\
+7 & \texttt{status}, sampled under membership & 2 & \texttt{"open"} \\ \hline
+\end{tabularx}
+\caption{Execution trace. Three fields cost no tokens at all, and one is bounded by a value produced earlier in the same run.}
+\label{tab:stripe_trace}
+\end{table}
+
+\subsection{The Result}
+
+\begin{verbatim}
+{
+  "subtotal_cents": 45000,
+  "tax_rate_pct": 8.5,
+  "tax_cents": 3825.0,
+  "total_cents": 48825.0,
+  "amount_paid_cents": 5000,
+  "amount_remaining_cents": 43825.0,
+  "status": "open"
+}
+\end{verbatim}
+
+All seven assertions attached to this case pass, including the four \texttt{math} assertions checking the relationships the JSON Schema could only describe in prose. Three of them hold by construction, since the fields they check were computed from the very expressions being asserted and could not have held any other value. The fourth, \texttt{amount\_paid\_cents} not exceeding \texttt{total\_cents}, is the one genuinely enforced during sampling, and is the assertion the grammar-constrained systems have no mechanism to satisfy other than the model happening to choose well.

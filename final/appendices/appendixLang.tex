@@ -1,0 +1,123 @@
+\section{Language Reference}
+\label{app:langref}
+
+This appendix collects the full concrete syntax and operator set of the \texttt{invariants} DSL, referred to from Section~\ref{sec:dsl_grammar}.
+
+\subsection{Formal EBNF Grammar}
+
+Precedence and associativity are encoded directly in the productions, so the parser's call hierarchy and the operator table in Section~\ref{app:operators} stay in step with no separate structure to keep them synchronised.
+
+\begin{lstlisting}[caption={\texttt{invariants} Formal EBNF Grammar.}, label={lst:ebnf_grammar}]
+module        = { spec } ;
+
+spec          = "spec", IDENTIFIER, "{",
+                { spec_member }, "}" ;
+
+spec_member   = field
+              | invariant ;
+
+field         = "field", IDENTIFIER, ":",
+                type, "{",
+                { constraint }, "}" ;
+
+invariant     = "invariant", IDENTIFIER, "{",
+                { constraint }, "}" ;
+
+constraint    = expression, ";" ;
+
+type          = primary_type ;
+
+primary_type  = simple_type
+              | array_type
+              | map_type
+              | "(", type, ")" ;
+
+simple_type   = "Number"
+              | "Integer"
+              | "String"
+              | "Boolean"
+              | IDENTIFIER ;
+
+array_type    = "Array", "<", type, ">" ;
+
+map_type      = "Map", "<", type, ",",
+                type, ">" ;
+
+expression    = implication ;
+
+implication   = disjunction,
+                [ "->", implication ] ;
+
+disjunction   = conjunction,
+                { "||", conjunction } ;
+
+conjunction   = equality,
+                { "&&", equality } ;
+
+equality      = comparison,
+                { ( "==" | "!=" ),
+                  comparison } ;
+
+comparison    = membership,
+                { ( ">" | ">=" | "<" | "<=" ),
+                  membership } ;
+
+membership    = term,
+                [ ( "IN" | "NIN" ),
+                  term ] ;
+
+term          = factor,
+                { ( "+" | "-" ), factor } ;
+
+factor        = unary,
+                { ( "*" | "/" | "%" ),
+                  unary } ;
+
+unary         = ( "!" | "-" ), unary
+              | postfix ;
+
+postfix       = primary, { postfix_op } ;
+
+postfix_op    = ".", IDENTIFIER
+              | "[", expression, "]" ;
+
+primary       = literal
+              | IDENTIFIER
+              | "this"
+              | list
+              | "(", expression, ")" ;
+
+literal       = NUMBER
+              | STRING
+              | "true"
+              | "false"
+              | "null" ;
+
+list          = "[", [ expression,
+                { ",", expression } ], "]" ;
+\end{lstlisting}
+
+\subsection{Operator Precedence}
+\label{app:operators}
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{c l c p{0.48\columnwidth}}
+\hline
+\textbf{Prec.} & \textbf{Operator} & \textbf{Assoc.} & \textbf{Semantic Function} \\ \hline
+1  & \texttt{.}, \texttt{[\dots]} & L & Member access, array/map indexing \\
+2  & \texttt{!}, \texttt{-} & R & Logical NOT, unary negation \\
+3  & \texttt{*}, \texttt{/}, \texttt{\%} & L & Multiplicative arithmetic \\
+4  & \texttt{+}, \texttt{-} & L & Additive arithmetic \\
+5  & \texttt{IN}, \texttt{NIN} & -- & Collection membership \\
+6  & \texttt{<}, \texttt{<=}, \texttt{>}, \texttt{>=} & L & Relational ordering \\
+7  & \texttt{==}, \texttt{!=} & L & Value equality \\
+8  & \texttt{\&\&} & L & Short-circuit conjunction \\
+9  & \texttt{||} & L & Short-circuit disjunction \\
+10 & \texttt{->} & R & Logical implication \\ \hline
+\end{tabular}
+\caption{Operator precedence and semantic roles in the \texttt{invariants} DSL.}
+\label{tab:operator_precedence}
+\end{table}
