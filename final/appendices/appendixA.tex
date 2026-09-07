@@ -1,7 +1,7 @@
 \section{Formal Proof of Non-Context-Freeness}
 \label{app:formal_proof}
 
-This appendix formalizes the argument in Section~\ref{sec:formal_expressivity} that a context-free grammar alone cannot express cross-field multiplication constraints.
+This appendix formalizes the argument in Section~\ref{sec:formal_expressivity} that a context-free grammar alone cannot express cross-field multiplication constraints, using the standard pumping lemma for context-free languages~\cite{hopcroft2006automata}.
 
 \begin{theorem}
 Let $S$ be an \texttt{invariants} specification containing the constraint \texttt{this.T == this.P * this.Q}, where $P$, $Q$, and $T$ are positive integers. The language $L_S$ of valid serialized JSON outputs conforming to $S$ is not context-free.
