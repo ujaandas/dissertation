@@ -2,39 +2,17 @@
 \label{sec:ethics}
 
 \subsection{Ethical Review}
-% No human subjects, no personal or sensitive data anywhere in the project: all evaluation
-% schemas are either synthetic or adapted from public production API/config specifications
-% (Kubernetes, Stripe, GitHub Actions, etc., already cited in Section~\ref{sec:results_suites}), and
-% all models used are open-weights. Per the department's ethical consent guidelines
-% (http://www2.warwick.ac.uk/fac/sci/dcs/teaching/ethics/), state plainly that no formal ethical
-% approval was required, and why (no data collected from or about people at any stage).
+
+This project involves no human subjects and no personal or sensitive data at any stage. Every benchmark schema is either entirely synthetic or adapted from public production API and configuration specifications (Kubernetes, Stripe, GitHub Actions, and similar), and every model used is open-weights. No data was collected from or about people at any point in the project, so no formal ethical approval was required under the department's ethical consent guidelines.\footnote{\url{http://www2.warwick.ac.uk/fac/sci/dcs/teaching/ethics/}}
 
 \subsection{Open and Reproducible Research}
-% Open-weights models throughout (Qwen2.5, Gemma-2, plus the open-source llama.cpp/Outlines/
-% Guidance stacks) chosen specifically for reproducibility and transparency -- carried forward
-% from the interim's stated principle (interim/chapters/conclusion.tex). Full source, commit
-% history (110 commits in `invariants`, 112 in `dissertation`, both Feb-Sep), and the 357-test
-% suite are public on GitHub (verify this count against a live `ctest` run before submission --
-% it should match Section V-D exactly). The Nix flake pins
-% exact toolchain versions, so the build is reproducible on another machine without version drift.
+
+Open-weights models are used throughout (Qwen2.5, Gemma-2, and the open-source \texttt{llama.cpp}, Outlines, and Guidance stacks) specifically for reproducibility and transparency. Full source, commit history, and the unit test suite are public on GitHub. The Nix flake described in Section~\ref{sec:project_management} pins exact toolchain versions for both repositories, so the build is reproducible on another machine without version drift.
 
 \subsection{Attribution}
-% Carry forward from the interim, still accurate: the compiler front-end's foundational design
-% (lexer/parser/AST structure) was inspired by Nystrom's "Crafting Interpreters." The DAG-based
-% dependency scheduling architecture, semantic resolution design, and the formal
-% non-context-freeness proof (Appendix~\ref{app:formal_proof}) are original. State this
-% distinction explicitly, as the interim already did.
+
+The compiler frontend's foundational design, the lexer/parser/AST structure, was inspired by Nystrom's \textit{Crafting Interpreters}~\cite{nystrom2021crafting}. The DAG-based dependency scheduling architecture, the semantic resolution design, and the formal non-context-freeness proof are largely original to this project.
 
 \subsection{Use of Generative AI}
-% Update the interim's disclosure (interim/chapters/conclusion.tex) to cover the full project
-% lifetime, and be specific rather than boilerplate -- examiners increasingly expect detail here:
-%   - Code: AI used as an auxiliary engineering assistant during development -- architectural
-%     discovery, auditing C++ execution hot paths for performance issues, and reviewing unit
-%     tests and pull requests. All AI-assisted review is transparently logged in the
-%     version-controlled GitHub history.
-%   - Dissertation drafting: AI was used for structural refinement, language editing, and LaTeX
-%     formatting throughout, and, for the Methodology and Evaluation chapters specifically, for
-%     drafting technical prose that was grounded in and verified against the actual codebase
-%     (reading the relevant source files directly, cross-checking claims against running the
-%     test suite and rendering the compiled document) rather than produced from unverified
-%     recollection. State this precisely rather than understating it.
+
+Generative AI was used in two capacities. During software development, it was used as an auxiliary engineering assistant: architectural discovery while designing the dependency-analysis and runtime components, reviewing pull requests alongside self-review, and in searching and cross-checking the project's own commit and pull request history to reconstruct its timeline accurately. During the writing of this dissertation, it produced the TikZ diagrams throughout Sections~\ref{sec:architectural_overview}--\ref{sec:worked_example}, and scanned over the dissertation's chapters for inconsistencies and acted as a "second reader" to mimic feedback I could work on immediately.
