@@ -234,6 +234,34 @@ Because specifications can nest, symbols are scoped in two tiers: a global regis
 
 Schemas routinely need forward references, for instance an \texttt{end\_date} field's constraint referring to a \texttt{start\_date} declared later in the same specification, and a single binding pass cannot resolve these reliably, since the referenced field may not exist in the symbol table yet. \texttt{invariants} splits binding into two passes over the same member sequence: the first registers every field's signature, and the second binds each field's constraints with every signature in the specification already visible, so a reference can point forward or backward with no special handling either way. Invariants are bound in a third traversal once the field table is complete, so they too can reference anything in the specification regardless of where it appears in the source.
 
+Algorithm~\ref{alg:two_pass_binder} summarises the procedure in simplified form.
+
+\begin{algorithm}[H]
+\small
+\caption{Two-Pass Specification Binding}
+\label{alg:two_pass_binder}
+\begin{algorithmic}[1]
+\State \textbf{Input:} Specification AST $S_{\text{AST}}$
+\State \textbf{Output:} Bound specification $S_{\text{Bound}}$
+\Statex
+\State \emph{// Pass 1: register every field's signature}
+\For{\textbf{each} field $f$ in $S_{\text{AST}}$}
+    \State \Call{RegisterSignature}{$f.\text{name}, f.\text{type}$}
+\EndFor
+\Statex
+\State \emph{// Pass 2: bind field constraints, all signatures visible}
+\For{\textbf{each} field $f$ in $S_{\text{AST}}$}
+    \State \Call{BindConstraints}{$f$}
+\EndFor
+\Statex
+\State \emph{// Pass 3: bind invariants, field table complete}
+\For{\textbf{each} invariant $i$ in $S_{\text{AST}}$}
+    \State \Call{BindConstraints}{$i$}
+\EndFor
+\State \Return $S_{\text{Bound}}$
+\end{algorithmic}
+\end{algorithm}
+
 The same second pass also does the binder's static checking, for instance requiring \texttt{IN}'s right-hand operand to be an array whose element type matches the left-hand operand, and requiring every field constraint's and invariant's root expression to be boolean. It additionally flags a conservative class of constraints as candidates for deterministic assignment, specifically an equality whose one side is a known field path or the field's own \texttt{value}: this classification only marks a candidate, since whether the assignment can actually execute deterministically is decided later during dependency analysis, but it is what the dependency analyser in Section~\ref{sec:dependency_analysis} uses to find prerequisites and build assignment edges.
 
 \subsection{Dependency Analysis and Execution Scheduling}
@@ -244,7 +272,19 @@ Binding makes every field's signature visible regardless of source order, but ge
 These dependencies form a directed graph $G = (V, E)$, where each vertex is a field path and each edge $(u, v)$ means $u$ must be resolved before $v$. This graph must be acyclic under the model just described:
 
 \begin{proof}
-Let $t(v)$ denote the time at which field $v$'s generation concludes. Each edge $(u,v) \in E$ requires the complete value of $u$, so $t(u) < t(v)$. If $G$ contained a cycle, a two-field cycle with edges $(u,v)$ and $(v,u)$ would require both $t(u) < t(v)$ and $t(v) < t(u)$, which cannot both hold; the same argument extends to any longer cycle.
+Let $t(v)$ denote the time at which field $v$'s generation concludes. Each edge $(u,v) \in E$ requires the complete value of $u$ before $v$ can be resolved, so for every edge,
+\begin{equation}
+t(u) < t(v).
+\end{equation}
+Suppose, for contradiction, that $G$ contains a cycle. Consider first the smallest case, a two-field cycle with edges $(u,v)$ and $(v,u)$. Applying the inequality above to each edge in turn requires both
+\begin{equation}
+t(u) < t(v)
+\end{equation}
+and
+\begin{equation}
+t(v) < t(u)
+\end{equation}
+to hold simultaneously, which is impossible for any total order over time. The same argument extends to a cycle of any length: following the edges around the cycle forces a strictly decreasing sequence of commit times that must eventually return to its own starting point, which no assignment of distinct times can satisfy.
 \end{proof}
 
 This is not merely a property of how the graph happens to be built, but a consequence of how generation actually works: once a value is sampled or computed it is written to the output and never revisited, so two mutually-dependent fields can never be resolved together, only one after the other, which a cycle makes impossible. Fixing this would mean solving a different problem altogether, either an external solver that resolves a cyclic group jointly before generation reaches it, or a rollback-capable decoder that can undo an earlier commitment once a later constraint rules it out, and neither is what this project sets out to build. Excluding cycles is therefore a design decision, not an oversight, and its cost is that a committed value can later turn out to be wrong with no way to fix it, which Section~\ref{sec:eval_no_backtracking} returns to.
@@ -252,6 +292,36 @@ This is not merely a property of how the graph happens to be built, but a conseq
 Once the graph is built, a standard topological sort (Kahn's algorithm) produces the execution order, and any field left unordered once the queue empties indicates a cycle and the specification is rejected. What is specific to \texttt{invariants} is not the sort itself but which edges go into the graph in the first place, since not every constraint contributes one. A constraint inside a standalone \texttt{invariant} block, such as \texttt{this.A < this.B}, needs both fields available but imposes no order between them, so it is simply attached to whichever of its referenced fields is scheduled latest. A constraint owned by a field itself, such as \texttt{field b: Integer \{ value >= this.a; \}}, is attached the same way but does add edges, from every field it references to the owning field, so that \texttt{b} is scheduled after \texttt{a} even though the constraint does not assign \texttt{b}'s value. A deterministically assignable equality, such as $A = B + 5$, adds edges from its dependencies to the target field, which is then computed rather than sampled once those dependencies resolve.
 
 Implication is the one exception to "attach to whichever field is scheduled latest," because unlike a symmetric comparison it has a genuine direction: the antecedent must be known before the consequent can be checked at all. If the consequent's field carried no other edges, nothing would stop it from being scheduled, and checked, before the antecedent's field was ever assigned, silently defeating the constraint. So an implication instead adds edges from every field in its antecedent to every field in its consequent, guaranteeing the antecedent resolves first regardless of what other edges either side has. This is what guarantees, in the worked example below, that \texttt{total\_ram} is always resolved before \texttt{tier} is masked against it.
+
+Algorithm~\ref{alg:dependency_analysis} summarises the full procedure, from edge construction through Kahn's algorithm to attaching each constraint at its scheduled point.
+
+\begin{algorithm}[H]
+\small
+\caption{Dependency Analysis and Execution Scheduling (simplified)}
+\label{alg:dependency_analysis}
+\begin{algorithmic}[1]
+\State \textbf{Input:} Bound specification $S_{\text{Bound}}$
+\State \textbf{Output:} Execution schedule $E$
+\Statex
+\State $G \gets$ empty graph over the fields of $S_{\text{Bound}}$
+\For{\textbf{each} constraint $c$}
+    \If{$c$ is deterministically assignable to target $T$}
+        \State add an edge $d \to T$ for each dependency $d$ of $c$
+    \ElsIf{$c$ is an implication with antecedent $A$, consequent $B$}
+        \State add an edge $a \to b$ for each $a \in A$, $b \in B$
+    \Else
+        \State attach $c$ to whichever of its fields is scheduled latest
+    \EndIf
+\EndFor
+\Statex
+\State $O \gets$ \Call{KahnTopologicalSort}{$G$}
+\If{$O$ omits any field}
+    \State \textbf{reject specification} \Comment{dependency graph is cyclic}
+\EndIf
+\State schedule fields in the order $O$, attaching each remaining constraint at the point determined above
+\State \Return $E$
+\end{algorithmic}
+\end{algorithm}
 
 \subsection{The Runtime Engine}
 \label{sec:runtime_engine}
