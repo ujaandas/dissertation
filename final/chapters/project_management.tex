@@ -2,66 +2,39 @@
 \label{sec:project_management}
 
 \subsection{Methodology and Code Management}
-% Git-based version control throughout: 104 commits from 2026-02-25 to 2026-09-05 (~6.3 months),
-% spanning the standalone `invariants` repository (compiler/runtime/bindings/eval harness) plus
-% this dissertation repository. PR-based review workflow even as a solo project, with AI-assisted
-% code review and PR interaction transparently logged in the repo history (already disclosed in
-% the interim's ethics section -- carry forward and update).
-% Nix flake pins the exact toolchain (texlive combination for the dissertation; C++/Python
-% toolchain for invariants) for reproducibility -- worth a sentence, ties into the Ethics chapter's
-% reproducibility point too, don't fully duplicate.
-% ASK USER: frequency/cadence of supervisor meetings, and whether there's anything concrete from
-% them worth citing (a specific piece of steering advice that changed direction, e.g. the interim
-% feedback's three questions already addressed in Methodology/Evaluation).
+
+The project is split across two git repositories: \texttt{invariants}, holding the compiler, runtime, Python bindings, and benchmark harness, and \texttt{dissertation}, holding this document, its proposal, and its interim report. Both have been under version control since late February, and both use a Nix flake to pin the exact toolchain, the C++/Python build in \texttt{invariants} and the \LaTeX{} build here, so either repository builds identically on a machine with nothing installed but Nix.
+
+\texttt{invariants} was developed test-first even though it is a solo project: no C++ was written without a failing GoogleTest case to make pass first, following the same red/green discipline a team project would enforce through review. Every change went through a branch and a pull request rather than a direct commit to \texttt{main}, gated by continuous integration that rebuilds and re-runs the full test suite through Nix on every push, and by pre-commit and pre-push hooks running \texttt{clang-format}, \texttt{clang-tidy}, and \texttt{cppcheck} at its most exhaustive check level. GitHub Copilot reviewed every pull request alongside self-review. Branches were merged into \texttt{main} by squash, keeping its history one commit per feature rather than one per fixup. By submission this amounted to 110 commits in \texttt{invariants}\footnote{Most of these are large, squashed PRs.} and 112 in \texttt{dissertation}\footnote{Most of these were small tweaks and edits.}.
 
 \subsection{How the Plan Changed}
-% The real story, in three stages, citable directly from the repo's own planning documents:
-%   1. Proposal (proposal/chapters/plan.tex): a "dual-process neuro-symbolic framework" -- Llama-3-8B
-%      served via vLLM, an FSM-generated CFG mask, LoRA fine-tuning (r=16, alpha=32) on
-%      Oracle-generated synthetic traces to align the model to the DSL, and a "speculative cache
-%      rollback mechanism" that would truncate and regenerate generation on a CSI violation.
-%   2. Interim (interim/chapters/plan.tex): the LoRA fine-tuning and rollback mechanism are already
-%      gone. Scope narrowed to automating the transpilation pipeline, a type-checking pass, and
-%      refining the "speculative sanitization buffer" -- no training step anywhere.
-%   3. Final: pure inference-time compiler + runtime (this dissertation's Methodology chapter).
-%      llama.cpp instead of vLLM, Qwen2.5-3B-Instruct instead of Llama-3-8B, deterministic bypass
-%      instead of fine-tuned alignment, DAG-based static scheduling instead of speculative rollback.
-% The driver, in the interim's own words (interim/chapters/conclusion.tex, actually the Appraisal
-% section despite the filename): "hands-on systems engineering revealed that in safety-critical
-% domains, structural guarantees cannot rely on probabilistic alignment." Frame this as a decision
-% to drop fine-tuning entirely, not partially -- and note that the rollback mechanism's absence is
-% exactly what Methodology's DAG-acyclicity discussion (Section~\ref{sec:dependency_analysis}) now
-% argues for on principle, not just in hindsight.
+
+The project went through three distinct shapes.
+
+The original proposal described a dual-process neuro-symbolic framework: a base model (Llama-3-8B, served via vLLM) constrained at inference time by a finite-state-machine-generated grammar mask, paired with a training-time step that used the same mask to synthesise a dataset of oracle-approved traces and fine-tune the model against it with LoRA ($r{=}16$, $\alpha{=}32$), on the hypothesis that the base model would need that alignment to reliably respect the schema. A further piece, a speculative cache-rollback mechanism, was meant to truncate and regenerate a field's output whenever a constraint was violated after the fact.
+
+By the interim report, the LoRA fine-tuning step and the rollback mechanism were both already gone. The reason was direct: once the mask was actually enforcing the schema live, during generation, a model that is physically prevented from emitting an invalid token has nothing left to be fine-tuned out of doing. The training step was solving a problem the masking had already solved, so keeping it would have meant carrying a GPU-training pipeline, and its attendant cost and fragility, for no measurable benefit. Scope at that point had narrowed to finishing the compiler pipeline itself, automating what had been hand-written Python/C++ bindings, and building out a proper type-checking and dependency-scheduling pass.
+
+Once dependency analysis could prove a schema's field graph acyclic and schedule it statically ahead of generation, there was nothing left for a rollback mechanism to repair, since a well-scheduled generation should not produce a constraint violation to roll back from in the first place. Detecting and repairing a violation after committing to it is strictly worse than never committing to an inconsistent value at all, which is the position Section~\ref{sec:architectural_overview} argues for directly. By the final report the project had settled into what Section~\ref{sec:architectural_overview} onward describes: a pure inference-time compiler and runtime, \texttt{llama.cpp} in place of vLLM, Qwen2.5-3B-Instruct in place of Llama-3-8B, deterministic bypass in place of fine-tuned alignment, and a static dependency schedule in place of speculative rollback. No training step remained anywhere in the final architecture.
 
 \subsection{Timetable}
-% ASK USER: was there an original Gantt chart / milestone table in the proposal (check
-% proposal/figures/ and proposal appendices -- none found in a text scan of plan.tex, may not
-% exist as a figure at all, in which case say the timetable was tracked via the five work packages
-% in proposal/chapters/plan.tex directly rather than a separate chart).
-% Actual phase timing can be reconstructed from git log clustering if wanted (e.g. `git log
-% --format="%ad" --date=short` per major milestone commit) -- offer to do this once the narrative
-% shape of this section is decided, rather than guessing at a table now.
+
+The compiler frontend, the lexer, parser, and AST, were substantially complete not long after the proposal and stayed close to the original schedule from there. The part of the plan that slipped was the runtime, as getting a live, non-deterministic model's partial, token-by-token JSON output to interact correctly with the compiled schedule turned out to be a considerably harder engineering problem than finishing the compiler had been, and it is where most of the project's remaining time went. Section~\ref{sec:unexpected_problems} details why.
 
 \subsection{Unexpected Problems}
-% Keep this list complementary to Evaluation's Intrinsic Correctness section
-% (Section~\ref{sec:eval_intrinsic}), which covers only the bugs the *benchmark suites*
-% specifically caught. This section is the broader engineering-problems narrative:
-%   - The Python/C++ tokenizer boundary "exit door" problem (interim's own term): BPE vs.
-%     SentencePiece prefix markers (Ġ vs ▁) breaking structural validity checks depending on the
-%     model's tokenizer family.
-%   - A non-contiguous NumPy array silently copied by pybind11 instead of masked in-place --
-%     the model briefly received completely unmasked logits with no error raised.
-%   - The numeric-range monotonicity gap that motivated Section~\ref{sec:runtime_engine}'s pruning
-%     mechanism: a value like `160` was originally accepted digit-by-digit against an upper bound
-%     of 80, only rejected once the number had already fully closed.
-%   - A nested-specification path-prefixing bug: a bound field-access path was computed relative to
-%     its declaration site rather than its instantiation site, silently swallowed by an overly
-%     broad exception handler, making some nested invariants effectively unsatisfiable.
-%   - HF Hub network calls firing on every run despite a populated local cache, due to glob
-%     resolution running before the local-files-only flag was consulted.
-%   - EOS-token silent early termination: llama.cpp's EOS token decodes to an empty string, which
-%     slipped past the mask loop as a harmless no-op while actually ending generation early.
-% Frame this section around the practice, not just the list: every new benchmark schema batch was
-% dry-run-validated against the compiler and runtime directly -- deliberately, before spending any
-% GPU time on it -- which is itself a project-management decision (verify the harness before
-% trusting its output) worth stating explicitly.
+\label{sec:unexpected_problems}
+
+Every one of the problems below surfaced at the boundary between the compiled schedule and a live, non-deterministic model, which is consistent with that being the part of the plan that took longer than expected.
+
+\begin{itemize}
+\item \textbf{A single-pass binder could not handle forward references.} The binder originally registered a field in the symbol table and bound its constraints in the same pass, so a constraint referencing a field declared later in the same specification failed to resolve. The fix was to split registration from constraint binding into the two-pass procedure Section~\ref{sec:semantic_binding} describes as the design, a case where that design was arrived at by hitting the problem first rather than by anticipating it.
+\item \textbf{Dependency identity broke under nested composition.} Dependency extraction originally identified a field by its \texttt{FieldId}, an integer handle assigned within its own specification's symbol table. That worked for a flat schema, but broke once a specification could be nested inside another or instantiated more than once, since the same id could then legitimately refer to two different concrete fields depending on which instantiation was meant. The fix was to stop identifying a field by an id scoped to its declaration and extract dependencies as fully-qualified, prefix-string paths instead, exactly the flattened representation Section~\ref{sec:dependency_analysis} describes.
+\item \textbf{A nested-specification path bug.} A related but distinct bug showed up later, at runtime rather than compile time: a field-access path was resolved relative to where a specification was declared rather than where it was instantiated, and the mismatch was silently swallowed by an overly broad exception handler, making some nested invariants unsatisfiable without any visible error.
+\item \textbf{The tokenizer boundary.} BPE and SentencePiece tokenizers mark word boundaries with different leading marker characters (\texttt{Ġ} for BPE, a distinct marker glyph for SentencePiece), which broke structural validity checks that assumed one convention until both were handled explicitly. This is also why two model families were used in the final evaluation rather than one: the bug would not have been caught, or fixed generally, against a single tokenizer family.
+\item \textbf{A default-allow top-\texorpdfstring{$k$}{k} loophole.} For efficiency, only the model's 1,000 highest-probability tokens were ever sent to the masking check; anything ranked lower kept its original, unmasked score, so a model that strongly preferred an invalid token outside that window could still sample it untouched. This was first patched by masking everything outside the top-$k$ to $-\infty$ before checking the rest, and later removed altogether once masking the full vocabulary every step, exactly what Algorithm~\ref{alg:masking} does, turned out to be affordable.
+\item \textbf{A silent full-vocabulary bypass.} A non-contiguous NumPy array handed to the masking call was silently copied by \texttt{pybind11} rather than mutated in place, so the model briefly received completely unmasked logits with no error raised anywhere in the pipeline. Nothing in the type system caught this; it was only found by noticing that a heavily-constrained field had produced a value the constraint should have ruled out. The fix, forcing the array into a guaranteed-contiguous buffer before the call and returning that same buffer to the sampler, landed in the same change that removed the top-$k$ restriction above, since both were found while chasing the same symptom.
+\item \textbf{The numeric-range monotonicity gap.} A value like \texttt{160} was originally accepted digit by digit against an upper bound of \texttt{80}, and only rejected once the number had already fully closed, which motivated the pruning argument in Section~\ref{sec:runtime_engine}.
+\item \textbf{Silent early termination.} \texttt{llama.cpp}'s end-of-sequence token decodes to an empty string, which slipped past the masking loop as a harmless no-op token while actually ending generation early.
+\end{itemize}
+
+None of these were caught by inspection; all eight were found by actually running the compiler and runtime against a live model rather than trusting them in isolation, which is why every new batch of benchmark schemas was dry-run validated against the compiler and runtime directly before any GPU time was spent generating against it. Trusting the harness before trusting its output was a deliberate project-management decision, and it is the same principle Section~\ref{sec:eval_intrinsic} argues for when it distinguishes what unit testing alone can and cannot catch.
