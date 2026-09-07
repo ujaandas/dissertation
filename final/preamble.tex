@@ -32,6 +32,26 @@ T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
 % produces visibly gappy paragraphs on the page directly before a float that didn't fit.
 \raggedbottom
 
+% IEEEtran's default \@makecaption renders table captions in small caps on their own
+% line (built for the convention where a table's caption sits above it) but figure
+% captions inline in plain text, and only inserts the caption/float separation skip on
+% the side that convention expects. Every caption in this document is placed after its
+% content instead, so table captions inherited neither the caption-above spacing nor a
+% matching font. This override makes every caption, figure or table, look identical and
+% always includes an explicit skip before it, regardless of which side it sits on.
+\makeatletter
+\long\def\@makecaption#1#2{%
+  \vskip 0.6\baselineskip
+  \setbox\@tempboxa\hbox{\normalfont\footnotesize {#1.}\nobreakspace\nobreakspace #2}%
+  \ifdim\wd\@tempboxa>\hsize
+    \setbox\@tempboxa\hbox{\normalfont\footnotesize {#1.}\nobreakspace\nobreakspace}%
+    \parbox[t]{\hsize}{\normalfont\footnotesize\noindent\unhbox\@tempboxa#2}%
+  \else
+    \hbox to\hsize{\normalfont\footnotesize\hfil\box\@tempboxa\hfil}%
+  \fi
+}
+\makeatother
+
 \definecolor{ebnfKeyword}{RGB}{0, 51, 153}
 \definecolor{ebnfType}{RGB}{128, 0, 128}
 \definecolor{ebnfString}{RGB}{34, 139, 34}
